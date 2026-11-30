@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { toast } from "sonner";
+import { api, SESSION_EXPIRED_EVENT } from "@/lib/api";
 
 export interface User {
   id: string;
@@ -13,7 +15,7 @@ export interface User {
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  login: (token: string) => Promise<void>;
+  login: (accessToken: string, refreshToken: string) => Promise<void>;
   logout: () => void;
   fetchCurrentUser: () => Promise<void>;
   updateUser: (updatedData: Partial<User>) => void;
@@ -26,7 +28,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [loading, setLoading] = useState<boolean>(true);
 
   const fetchCurrentUser = async (): Promise<void> => {
-    // Check both potential storage keys for backwards compatibility
     const token = localStorage.getItem("access_token") || localStorage.getItem("token");
 
     if (!token) {
@@ -36,25 +37,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
 
     try {
-      const response = await fetch("/api/v1/users/me", {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-      });
-
-      const contentType = response.headers.get("content-type");
-      let data: any = null;
-      if (contentType && contentType.includes("application/json")) {
-        data = await response.json();
-      }
-
-      if (response.ok && data) {
+      const { data } = await api.get<User>("/api/v1/users/me");
+      if (data) {
         setUser(data);
       } else {
-        // Invalid or expired token
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("token");
         setUser(null);
       }
     } catch (error) {
@@ -69,9 +55,21 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     fetchCurrentUser();
   }, []);
 
-  const login = async (accessToken: string): Promise<void> => {
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setUser(null);
+      setLoading(false);
+      toast.error("Your session has expired. Please sign in again.");
+    };
+
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+  }, []);
+
+  const login = async (accessToken: string, refreshToken: string): Promise<void> => {
     localStorage.setItem("access_token", accessToken);
     localStorage.setItem("token", accessToken);
+    localStorage.setItem("refresh_token", refreshToken);
     setLoading(true);
     await fetchCurrentUser();
   };
@@ -79,6 +77,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const logout = (): void => {
     localStorage.removeItem("access_token");
     localStorage.removeItem("token");
+    localStorage.removeItem("refresh_token");
+    localStorage.removeItem("spaces_access_token");
+    localStorage.removeItem("spaces_refresh_token");
     setUser(null);
   };
 

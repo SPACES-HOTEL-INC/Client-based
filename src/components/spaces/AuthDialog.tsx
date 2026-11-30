@@ -59,13 +59,14 @@ export function AuthDialog({ open, onOpenChange }: { open: boolean; onOpenChange
         password,
       });
 
-      const token = loginRes.data.access_token || loginRes.data.token;
-      if (!token) {
-        throw new Error("No access token returned from server.");
+      const accessToken = loginRes.data.access_token || loginRes.data.token;
+      const refreshToken = loginRes.data.refresh_token;
+      if (!accessToken || !refreshToken) {
+        throw new Error("The login response did not include both session tokens.");
       }
 
       // Store token and update user state via useAuth
-      await login(token);
+      await login(accessToken, refreshToken);
 
       toast.success(mode === "signup" ? "Signed up and logged in!" : "Welcome back!");
       close();

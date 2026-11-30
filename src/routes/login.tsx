@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { api } from "@/lib/api";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/login")({
@@ -21,38 +22,26 @@ function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      const response = await fetch("/api/v1/auth/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          email: email.trim(),
-          password: password,
-        }),
+      const { data } = await api.post("/api/v1/auth/login", {
+        email: email.trim(),
+        password,
       });
 
-      const contentType = response.headers.get("content-type");
-      let data: any = {};
-      if (contentType && contentType.includes("application/json")) {
-        data = await response.json();
+      if (!data.access_token || !data.refresh_token) {
+        throw new Error("The login response did not include both session tokens.");
       }
 
-      if (!response.ok) {
-        if (data.detail && Array.isArray(data.detail)) {
-          throw new Error(data.detail[0]?.msg || "Invalid login input");
-        }
-        if (typeof data.detail === "string") {
-          throw new Error(data.detail);
-        }
-        throw new Error(data.message || "Invalid email or password");
-      }
-
-      await login(data.access_token);
+      await login(data.access_token, data.refresh_token);
       toast.success("Welcome back!");
       navigate({ to: "/", replace: true });
     } catch (err: any) {
-      toast.error(err.message || "Failed to log in");
+      const detail = err.response?.data?.detail;
+      const message = Array.isArray(detail)
+        ? detail[0]?.msg
+        : typeof detail === "string"
+          ? detail
+          : err.response?.data?.message || err.message;
+      toast.error(message || "Failed to log in");
     } finally {
       setIsSubmitting(false);
     }

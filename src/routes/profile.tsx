@@ -30,6 +30,7 @@ import {
 import { SignInRequiredModal } from "@/components/spaces/SignInRequiredModal";
 import { useAuth } from "@/hooks/useAuth";
 import { useSpaceaeon } from "@/lib/spaces-store";
+import { api } from "@/lib/api";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/profile")({
@@ -47,8 +48,6 @@ function ProfilePage() {
   const { bookings, favorites, currency } = useSpaceaeon();
   const navigate = useNavigate();
 
-  const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-
   // Dialog States
   const [signInRequiredOpen, setSignInRequiredOpen] = useState(false);
   const [personalDetailsOpen, setPersonalDetailsOpen] = useState(false);
@@ -63,28 +62,15 @@ function ProfilePage() {
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token) return;
+    if (!user) return;
 
     setIsUpdating(true);
     try {
-      const res = await fetch("/api/v1/users/me", {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          full_name: fullName,
-          phone_number: phone,
-        }),
+      const { data: updatedUser } = await api.put("/api/v1/users/me", {
+        full_name: fullName,
+        phone_number: phone,
       });
 
-      if (!res.ok) {
-        const errorData = await res.json();
-        throw new Error(errorData.detail || "Failed to update profile");
-      }
-
-      const updatedUser = await res.json();
       updateUser(updatedUser);
       toast.success("Personal details updated successfully!");
       setPersonalDetailsOpen(false);

@@ -1,5 +1,10 @@
 import { getPropertyDisplayName, normalizePropertyType, properties, type Property as FrontProperty, type Room as FrontRoom } from "./data";
-import axios, { InternalAxiosRequestConfig, AxiosResponse, AxiosError } from "axios";
+import axios, {
+  InternalAxiosRequestConfig,
+  AxiosResponse,
+  AxiosError,
+  AxiosRequestConfig,
+} from "axios";
 
 // 1. Define clean base URL enforcing HTTPS and avoiding duplicate path segments
 function resolveApiBase(value: string | undefined) {
@@ -298,10 +303,50 @@ export const api = axios.create({
   },
 });
 
+export const SESSION_EXPIRED_EVENT = "spaces:session-expired";
+
+type TokenResponse = {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+};
+
+type RetriableRequestConfig = InternalAxiosRequestConfig & {
+  _retry?: boolean;
+};
+
+let refreshPromise: Promise<string> | null = null;
+
+function getStoredAccessToken() {
+  return localStorage.getItem("access_token") || localStorage.getItem("token");
+}
+
+function setStoredAccessToken(token: string) {
+  localStorage.setItem("access_token", token);
+  localStorage.setItem("token", token);
+}
+
+function clearStoredTokens() {
+  localStorage.removeItem("access_token");
+  localStorage.removeItem("token");
+  localStorage.removeItem("refresh_token");
+  localStorage.removeItem("spaces_access_token");
+  localStorage.removeItem("spaces_refresh_token");
+}
+
+function isAuthEndpoint(url?: string) {
+  return /^\/?api\/v1\/auth\/(login|refresh)(?:[/?#]|$)/.test(url ?? "") ||
+    /^\/?auth\/(login|refresh)(?:[/?#]|$)/.test(url ?? "");
+}
+
 api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    const token = localStorage.getItem("access_token") || localStorage.getItem("token");
-    if (token && config.headers) {
+    if (config.url) {
+      config.url = config.url.replace(/^\/?api\/v1(?=\/|$)/, "");
+    }
+
+    const token = getStoredAccessToken();
+    if (token && config.headers && !isAuthEndpoint(config.url)) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -311,12 +356,71 @@ api.interceptors.request.use(
 
 api.interceptors.response.use(
   (response: AxiosResponse) => response,
-  (error: AxiosError) => {
-    if (error.response && error.response.status === 401) {
-      localStorage.removeItem("access_token");
-      localStorage.removeItem("token");
+  async (error: AxiosError) => {
+    const config = error.config as RetriableRequestConfig | undefined;
+    if (error.response?.status !== 401 || !config || isAuthEndpoint(config.url)) {
+      return Promise.reject(error);
     }
-    return Promise.reject(error);
+
+    if (config._retry) {
+      return Promise.reject(error);
+    }
+    config._retry = true;
+
+    const currentAccessToken = getStoredAccessToken();
+    const sentAuthorization = config.headers?.Authorization;
+    const sentAccessToken =
+      typeof sentAuthorization === "string" ? sentAuthorization.replace(/^Bearer\s+/i, "") : null;
+
+    if (currentAccessToken && sentAccessToken && currentAccessToken !== sentAccessToken) {
+      config.headers.Authorization = `Bearer ${currentAccessToken}`;
+      return api.request(config as AxiosRequestConfig);
+    }
+
+    const refreshToken =
+      localStorage.getItem("refresh_token") || localStorage.getItem("spaces_refresh_token");
+    if (!refreshToken) {
+      return Promise.reject(error);
+    }
+
+    if (!refreshPromise) {
+      const refreshUrl =
+        `${API_BASE}/api/v1/auth/refresh?refresh_token=${encodeURIComponent(refreshToken)}`;
+      refreshPromise = axios
+        .post<TokenResponse>(refreshUrl)
+        .then(({ data }) => {
+          if (!data?.access_token || !data?.refresh_token) {
+            throw new Error("The refresh endpoint returned an invalid token response.");
+          }
+
+          setStoredAccessToken(data.access_token);
+          localStorage.setItem("refresh_token", data.refresh_token);
+          return data.access_token;
+        })
+        .catch((refreshError: unknown) => {
+          const status = axios.isAxiosError(refreshError)
+            ? refreshError.response?.status
+            : undefined;
+          if (status === 401 || status === 403) {
+            clearStoredTokens();
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+            }
+          }
+          throw refreshError;
+        })
+        .finally(() => {
+          refreshPromise = null;
+        });
+    }
+
+    try {
+      const accessToken = await refreshPromise;
+      config.headers.Authorization = `Bearer ${accessToken}`;
+      return api.request(config as AxiosRequestConfig);
+    } catch (refreshError) {
+      return Promise.reject(refreshError);
+    }
   }
 );
 
