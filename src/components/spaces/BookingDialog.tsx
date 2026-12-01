@@ -9,9 +9,15 @@ import type { Property, Room } from "@/lib/data";
 import { formatMoney, nightsBetween, useSpaceaeon, type PaymentDraft } from "@/lib/spaces-store";
 import { toast } from "sonner";
 import { createBookingReservation } from "@/lib/api";
+import axios from "axios";
 
 const formatISODate = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+const normalizeCheckInCode = (code: string | null | undefined) => {
+  const trimmed = code?.trim();
+  return trimmed ? trimmed.replace(/^SPC\s*[-–]\s*/i, "SPC-") : "";
+};
 
 const parseISODate = (value: string) => new Date(`${value}T00:00:00`);
 
@@ -27,6 +33,36 @@ const formatDateLabel = (value: string) =>
   new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(
     parseISODate(value),
   );
+
+const getHttpStatus = (error: unknown): number | undefined => {
+  if (typeof error !== "object" || error === null) return undefined;
+  if ("status" in error && typeof error.status === "number") return error.status;
+  if (
+    "response" in error &&
+    typeof error.response === "object" &&
+    error.response !== null &&
+    "status" in error.response &&
+    typeof error.response.status === "number"
+  ) {
+    return error.response.status;
+  }
+  return undefined;
+};
+
+const getBookingErrorMessage = (error: unknown) => {
+  const status = getHttpStatus(error);
+  if (status === 400) return "Please check your booking details and try again.";
+  if (status === 401) return "Your session has expired. Please sign in again.";
+  if (status !== undefined) {
+    return status >= 500
+      ? "We couldn't create your reservation right now. Please try again later."
+      : "Could not complete your booking. Please try again.";
+  }
+  if (axios.isAxiosError(error)) {
+    return "We couldn't connect to the booking service. Please check your connection and try again.";
+  }
+  return error instanceof Error ? error.message : "Could not open the payment page.";
+};
 
 const getDateSegments = (value: string) => {
   const date = parseISODate(value);
@@ -65,7 +101,7 @@ export function BookingDialog({
   open: boolean;
   onOpenChange: (v: boolean) => void;
 }) {
-  const { currency, user } = useSpaceaeon();
+  const { currency, user, addBooking } = useSpaceaeon();
   const navigate = useNavigate();
   const [step, setStep] = useState<Step>("dates");
   const [checkIn, setCheckIn] = useState(today);
@@ -130,7 +166,7 @@ export function BookingDialog({
         throw new Error("The reservation could not be created. Please try again.");
       }
 
-      const backendReference = booking.spc_code?.trim() || "";
+      const backendReference = normalizeCheckInCode(booking.spc_code);
       const reference = `PAY-${crypto.randomUUID()}`;
       const bookingTotal = Number(booking.total_price);
       const bookingNights = Number(booking.num_nights);
@@ -156,11 +192,39 @@ export function BookingDialog({
       };
       sessionStorage.setItem(`Spaceaeon.payment.${reference}`, JSON.stringify(draft));
       sessionStorage.setItem("Spaceaeon.payment.active", reference);
+      addBooking({
+        backendId: booking.id,
+        ref: reference,
+        ...(backendReference ? { checkInCode: backendReference } : {}),
+        propertyId: property.id,
+        propertyTitle: property.title,
+        image: property.images[0] ?? "",
+        roomName: room.name,
+        checkIn,
+        checkOut,
+        numNights: draft.numNights,
+        guests,
+        total: draft.total,
+        subtotal,
+        serviceFee,
+        cautionFee: caution,
+        status: "pending",
+        paymentStatus: "pending",
+        paymentDraftRef: reference,
+        method: "Flutterwave",
+      });
       onOpenChange(false);
       await navigate({ to: "/payment", search: { reference } });
     } catch (error) {
       console.error("Could not open the payment page:", error);
-      toast.error(error instanceof Error ? error.message : "Could not open the payment page.");
+      if (getHttpStatus(error) === 409) {
+        toast.success("Space already reserved", {
+          description:
+            "This space is already booked for your selected dates. Please choose different dates.",
+        });
+      } else {
+        toast.error(getBookingErrorMessage(error));
+      }
     } finally {
       setLoading(false);
     }

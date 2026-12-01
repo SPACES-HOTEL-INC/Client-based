@@ -21,7 +21,20 @@ export type Booking = {
   subtotal?: number;
   serviceFee?: number;
   cautionFee?: number;
-  status: "active" | "pending" | "past" | "cancelled";
+  status:
+    | "active"
+    | "confirmed"
+    | "pending"
+    | "awaiting_payment"
+    | "checked_in"
+    | "completed"
+    | "past"
+    | "cancelled";
+  checkInCode?: string;
+  checkedInAt?: string | null;
+  checked_in_at?: string | null;
+  paymentStatus?: string;
+  paymentDraftRef?: string;
   method: string;
 };
 

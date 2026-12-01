@@ -11,13 +11,7 @@ import {
   type PaymentMethod,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import {
-  formatMoney,
-  makeRef,
-  nightsBetween,
-  useSpaceaeon,
-  type PaymentDraft,
-} from "@/lib/spaces-store";
+import { formatMoney, nightsBetween, useSpaceaeon, type PaymentDraft } from "@/lib/spaces-store";
 
 export const Route = createFileRoute("/payment")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -163,7 +157,7 @@ function readDraft(reference: string, txRef: string | null) {
 function PaymentPage() {
   const { reference } = Route.useSearch();
   const navigate = useNavigate();
-  const { addBooking } = useSpaceaeon();
+  const { addBooking, updateBookingStatus } = useSpaceaeon();
   const [draft, setDraft] = useState<PaymentDraft | null>(null);
   const [loadingDraft, setLoadingDraft] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -196,11 +190,11 @@ function PaymentPage() {
     async (paymentDraft: PaymentDraft, payment: PaymentInitiationResponse) => {
       if (!isSuccessfulStatus(payment.status) || !paymentDraft.bookingId) return false;
 
-      const receiptCode = paymentDraft.receiptCode || makeRef();
       addBooking({
         backendId: paymentDraft.bookingId,
-        receiptCode,
-        ref: receiptCode,
+        ...(paymentDraft.receiptCode ? { receiptCode: paymentDraft.receiptCode } : {}),
+        ...(paymentDraft.receiptCode ? { checkInCode: paymentDraft.receiptCode } : {}),
+        ref: paymentDraft.reference,
         propertyId: paymentDraft.propertyId,
         propertyTitle: paymentDraft.propertyTitle,
         image: paymentDraft.image,
@@ -214,6 +208,7 @@ function PaymentPage() {
         serviceFee: paymentDraft.serviceFee,
         cautionFee: paymentDraft.cautionFee,
         status: "active",
+        paymentStatus: payment.status,
         method: paymentDraft.paymentMethod === "card" ? "Card" : "Bank transfer",
       });
       sessionStorage.removeItem(`Spaceaeon.payment.${paymentDraft.reference}`);
@@ -393,7 +388,10 @@ function PaymentPage() {
           if (!isAlreadyCancelledError(deleteError)) throw deleteError;
         }
       }
-      if (draft) sessionStorage.removeItem(`Spaceaeon.payment.${draft.reference}`);
+      if (draft) {
+        updateBookingStatus(draft.reference, "cancelled");
+        sessionStorage.removeItem(`Spaceaeon.payment.${draft.reference}`);
+      }
       sessionStorage.removeItem("Spaceaeon.payment.active");
       if (draft?.propertyId) {
         await navigate({
