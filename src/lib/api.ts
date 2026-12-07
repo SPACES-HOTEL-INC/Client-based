@@ -8,7 +8,7 @@ import axios, {
 
 // 1. Define clean base URL enforcing HTTPS and avoiding duplicate path segments
 function resolveApiBase(value: string | undefined) {
-  const base = value?.trim() || "https://backend-production-0623a.up.railway.app";
+  const base = value?.trim() || "https://backend.spaceaeon.online";
   const url = new URL(base);
   const isLocalhost = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 
@@ -20,7 +20,7 @@ function resolveApiBase(value: string | undefined) {
 }
 
 // Base URL without /api/v1 so we can append it cleanly
-export const API_BASE = resolveApiBase(import.meta.env.VITE_API_URL || 'https://backend-production-0623a.up.railway.app');
+export const API_BASE = resolveApiBase(import.meta.env.VITE_API_URL || 'https://backend.spaceaeon.online');
 
 // Simple in-memory cache for GET results (stale-while-revalidate)
 const CACHE_TTL = 30 * 1000; // 30s
