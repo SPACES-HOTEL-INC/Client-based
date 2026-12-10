@@ -16,6 +16,9 @@ import { formatMoney, nightsBetween, useSpaceaeon, type PaymentDraft } from "@/l
 export const Route = createFileRoute("/payment")({
   validateSearch: (search: Record<string, unknown>) => ({
     reference: typeof search["reference"] === "string" ? search["reference"] : "",
+    status: typeof search["status"] === "string" ? search["status"] : "",
+    tx_ref: typeof search["tx_ref"] === "string" ? search["tx_ref"] : "",
+    transaction_id: typeof search["transaction_id"] === "string" ? search["transaction_id"] : "",
   }),
   head: () => ({
     meta: [{ title: "Complete payment — Spaceaeon" }, { name: "robots", content: "noindex" }],
