@@ -43,7 +43,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SignInRequiredModal } from "@/components/spaces/SignInRequiredModal";
 import { Textarea } from "@/components/ui/textarea";
 import { bookingChatService, type BookingChatMessage } from "@/lib/booking-chat-service";
-import { cancelBookingReservation } from "@/lib/api";
+import { cancelBookingReservation, fetchMyBookings } from "@/lib/api";
 import { formatMoney, nightsBetween, useSpaceaeon, type Booking } from "@/lib/spaces-store";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -95,6 +95,100 @@ function canChatWithHotel(booking: Booking) {
   return isActiveBooking(booking) && hasPaidBooking(booking) && Boolean(booking.backendId);
 }
 
+function getRecordValue(record: Record<string, unknown>, key: string) {
+  const value = record[key];
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function getString(record: Record<string, unknown>, ...keys: string[]) {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
+
+function mapGuestBooking(
+  raw: Record<string, unknown>,
+  existing: Booking | undefined,
+): Booking | null {
+  const id = getString(raw, "id", "booking_id");
+  if (!id) return null;
+
+  const rawStatus = getString(raw, "status").toLowerCase();
+  const status: Booking["status"] = [
+    "active",
+    "confirmed",
+    "pending",
+    "awaiting_payment",
+    "checked_in",
+    "completed",
+    "past",
+    "cancelled",
+  ].includes(rawStatus)
+    ? (rawStatus as Booking["status"])
+    : "pending";
+  const property = getRecordValue(raw, "property") ?? {};
+  const room = getRecordValue(raw, "room") ?? {};
+  const payment = getRecordValue(raw, "payment");
+  const propertyImages = property["images"];
+  const imageFromProperty =
+    Array.isArray(propertyImages) && typeof propertyImages[0] === "string" ? propertyImages[0] : "";
+  const checkInCode = getString(raw, "spc_code", "check_in_code");
+  const paymentStatus =
+    getString(raw, "payment_status") ||
+    (payment ? getString(payment, "status") : "") ||
+    (["active", "confirmed", "checked_in", "completed"].includes(status) ? "paid" : "pending");
+  const numNights = Number(raw["num_nights"] ?? existing?.numNights);
+  const checkedInAt =
+    getString(raw, "checked_in_at", "checkedInAt") || existing?.checkedInAt || null;
+  const existingBooking = existing ? { ...existing } : undefined;
+  if (["pending", "awaiting_payment"].includes(status) && existingBooking) {
+    delete existingBooking.checkInCode;
+    delete existingBooking.receiptCode;
+  }
+
+  return {
+    ...existingBooking,
+    backendId: id,
+    ref: existing?.ref ?? `BOOKING-${id}`,
+    propertyId:
+      getString(raw, "property_id") || getString(property, "id") || existing?.propertyId || "",
+    propertyTitle:
+      getString(raw, "property_title", "hotel_name", "space_name") ||
+      getString(property, "title", "name", "hotel_name") ||
+      existing?.propertyTitle ||
+      "Accommodation",
+    image:
+      getString(raw, "image_url", "property_image") ||
+      getString(property, "image_url", "image") ||
+      imageFromProperty ||
+      existing?.image ||
+      "",
+    roomName:
+      getString(raw, "room_name") ||
+      getString(room, "title", "name") ||
+      existing?.roomName ||
+      "Room",
+    checkIn: getString(raw, "check_in_date", "check_in", "checkIn") || existing?.checkIn || "",
+    checkOut: getString(raw, "check_out_date", "check_out", "checkOut") || existing?.checkOut || "",
+    ...(Number.isFinite(numNights) && numNights > 0 ? { numNights } : {}),
+    guests: Number(raw["num_guests"] ?? raw["guests"] ?? existing?.guests) || 1,
+    total: Number(raw["total_price"] ?? existing?.total ?? 0),
+    status,
+    ...(checkInCode && !["pending", "awaiting_payment"].includes(status)
+      ? { checkInCode, receiptCode: checkInCode }
+      : {}),
+    checkedInAt,
+    checked_in_at: checkedInAt || existing?.checked_in_at || null,
+    paymentStatus,
+    ...(existing?.paymentDraftRef ? { paymentDraftRef: existing.paymentDraftRef } : {}),
+    method: getString(raw, "payment_method") || existing?.method || "Flutterwave",
+  };
+}
+
 function formatBookingDate(value: string) {
   return new Intl.DateTimeFormat("en", {
     month: "short",
@@ -104,7 +198,9 @@ function formatBookingDate(value: string) {
 }
 
 function formatReceiptDate(value: string) {
+  if (!value) return "—";
   const date = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return "—";
   return `${String(date.getDate()).padStart(2, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${date.getFullYear()}`;
 }
 
@@ -115,7 +211,8 @@ function formatMessageTime(value: string) {
 }
 
 function BookingsPage() {
-  const { bookings, hydrated, currency, updateBookingStatus } = useSpaceaeon();
+  const { bookings, hydrated, currency, updateBookingStatus, replaceBookings, refreshWallet } =
+    useSpaceaeon();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [tab, setTab] = useState("active");
@@ -125,6 +222,45 @@ function BookingsPage() {
   const [cancelling, setCancelling] = useState(false);
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [pastChatBookingIds, setPastChatBookingIds] = useState<string[]>([]);
+  const [loadingBookings, setLoadingBookings] = useState(true);
+  const bookingsLoadedForEmail = useRef("");
+
+  useEffect(() => {
+    if (!hydrated || authLoading || !user?.email) return;
+    if (bookingsLoadedForEmail.current === user.email) return;
+    bookingsLoadedForEmail.current = user.email;
+    let cancelled = false;
+
+    const loadBookings = async () => {
+      setLoadingBookings(true);
+      try {
+        const remoteBookings = await fetchMyBookings();
+        if (cancelled) return;
+        const existingById = new Map(
+          bookings
+            .filter((booking) => booking.backendId)
+            .map((booking) => [booking.backendId!, booking]),
+        );
+        replaceBookings(
+          remoteBookings
+            .map((booking) =>
+              mapGuestBooking(booking, existingById.get(getString(booking, "id", "booking_id"))),
+            )
+            .filter((booking): booking is Booking => booking !== null),
+        );
+      } catch (error) {
+        console.error("Could not load guest bookings:", error);
+        toast.error("Could not refresh your bookings. Please try again.");
+      } finally {
+        if (!cancelled) setLoadingBookings(false);
+      }
+    };
+
+    void loadBookings();
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, bookings, hydrated, replaceBookings, user?.email]);
 
   const buckets: { active: Booking[]; pending: Booking[]; past: Booking[] } = {
     active: bookings.filter(isActiveBooking),
@@ -230,6 +366,12 @@ function BookingsPage() {
       toast.success("Booking cancelled.");
       setSelectedBooking(null);
       setCancelTarget(null);
+      try {
+        await refreshWallet();
+      } catch (walletError) {
+        console.error("Could not refresh wallet after booking cancellation:", walletError);
+        toast.error("Booking cancelled, but wallet balance could not be refreshed.");
+      }
     } catch (error) {
       console.error("Booking cancellation failed:", error);
       toast.error("Could not cancel this booking. Please try again.");
@@ -271,7 +413,7 @@ function BookingsPage() {
 
         {(["active", "pending", "past"] as const).map((key) => (
           <TabsContent key={key} value={key} className="mt-5 space-y-4">
-            {!hydrated ? (
+            {!hydrated || loadingBookings ? (
               <div className="h-32 animate-pulse rounded-3xl bg-muted" />
             ) : buckets[key].length === 0 ? (
               <EmptyState label={key} />
@@ -287,7 +429,13 @@ function BookingsPage() {
                   onCompletePayment={() =>
                     navigate({
                       to: "/payment",
-                      search: { reference: booking.paymentDraftRef ?? "" },
+                      search: {
+                        reference: "",
+                        booking_id: booking.backendId ?? "",
+                        status: "",
+                        tx_ref: "",
+                        transaction_id: "",
+                      },
                     })
                   }
                   onChat={() => openChat(booking)}
@@ -568,7 +716,7 @@ function BookingCard({
               type="button"
               size="sm"
               className="rounded-xl"
-              disabled={!booking.paymentDraftRef}
+              disabled={!booking.backendId}
               onClick={onCompletePayment}
             >
               Complete Payment

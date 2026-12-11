@@ -1,4 +1,18 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  fetchWalletBalance,
+  fetchWalletTransactions,
+  type WalletBalance,
+  type WalletTransaction,
+} from "./api";
 
 export type Currency = "NGN" | "USD";
 export const USD_RATE = 1600;
@@ -40,10 +54,10 @@ export type Booking = {
 
 export type PaymentDraft = {
   reference: string;
-  propertyId: string;
+  propertyId?: string;
   propertyTitle: string;
   image: string;
-  roomId: string;
+  roomId?: string;
   roomName: string;
   checkIn: string;
   checkOut: string;
@@ -64,17 +78,24 @@ export type PaymentDraft = {
   gatewayResponse?: Record<string, unknown> | null;
 };
 
+type WalletState = WalletBalance & {
+  transactions: WalletTransaction[];
+};
+
 type Ctx = {
   user: User;
   currency: Currency;
   bookings: Booking[];
   favorites: string[];
+  wallet: WalletState | null;
   hydrated: boolean;
   setCurrency: (c: Currency) => void;
   signIn: (firstName: string, email: string) => void;
   signOut: () => void;
   addBooking: (b: Booking) => void;
+  replaceBookings: (bookings: Booking[]) => void;
   updateBookingStatus: (ref: string, status: Booking["status"]) => void;
+  refreshWallet: () => Promise<void>;
   toggleFavorite: (id: string) => void;
 };
 
@@ -96,6 +117,7 @@ export function SpaceaeonProvider({ children }: { children: ReactNode }) {
   const [currency, setCurrencyState] = useState<Currency>("NGN");
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [wallet, setWallet] = useState<WalletState | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
@@ -104,6 +126,14 @@ export function SpaceaeonProvider({ children }: { children: ReactNode }) {
     setBookings(read<Booking[]>("Spaceaeon.bookings", []));
     setFavorites(read<string[]>("Spaceaeon.favorites", []));
     setHydrated(true);
+  }, []);
+
+  const refreshWallet = useCallback(async () => {
+    const [balance, transactions] = await Promise.all([
+      fetchWalletBalance(),
+      fetchWalletTransactions(),
+    ]);
+    setWallet({ ...balance, transactions });
   }, []);
 
   const persist = (key: string, value: unknown) => {
@@ -120,6 +150,7 @@ export function SpaceaeonProvider({ children }: { children: ReactNode }) {
       currency,
       bookings,
       favorites,
+      wallet,
       hydrated,
       setCurrency: (c) => {
         setCurrencyState(c);
@@ -136,10 +167,20 @@ export function SpaceaeonProvider({ children }: { children: ReactNode }) {
       },
       addBooking: (b) => {
         setBookings((prev) => {
-          const next = [b, ...prev.filter((booking) => booking.ref !== b.ref)];
+          const next = [
+            b,
+            ...prev.filter(
+              (booking) =>
+                booking.ref !== b.ref && (!b.backendId || booking.backendId !== b.backendId),
+            ),
+          ];
           persist("Spaceaeon.bookings", next);
           return next;
         });
+      },
+      replaceBookings: (next) => {
+        setBookings(next);
+        persist("Spaceaeon.bookings", next);
       },
       updateBookingStatus: (ref, status) => {
         setBookings((prev) => {
@@ -150,6 +191,7 @@ export function SpaceaeonProvider({ children }: { children: ReactNode }) {
           return next;
         });
       },
+      refreshWallet,
       toggleFavorite: (id) => {
         setFavorites((prev) => {
           const next = prev.includes(id) ? prev.filter((f) => f !== id) : [...prev, id];
@@ -158,7 +200,7 @@ export function SpaceaeonProvider({ children }: { children: ReactNode }) {
         });
       },
     }),
-    [user, currency, bookings, favorites, hydrated],
+    [user, currency, bookings, favorites, wallet, hydrated, refreshWallet],
   );
 
   return <SpaceaeonContext.Provider value={value}>{children}</SpaceaeonContext.Provider>;

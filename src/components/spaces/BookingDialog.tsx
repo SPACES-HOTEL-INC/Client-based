@@ -195,7 +195,6 @@ export function BookingDialog({
       addBooking({
         backendId: booking.id,
         ref: reference,
-        ...(backendReference ? { checkInCode: backendReference } : {}),
         propertyId: property.id,
         propertyTitle: property.title,
         image: property.images[0] ?? "",
@@ -214,7 +213,16 @@ export function BookingDialog({
         method: "Flutterwave",
       });
       onOpenChange(false);
-      await navigate({ to: "/payment", search: { reference } });
+      await navigate({
+        to: "/payment",
+        search: {
+          reference,
+          booking_id: "",
+          status: "",
+          tx_ref: "",
+          transaction_id: "",
+        },
+      });
     } catch (error) {
       console.error("Could not open the payment page:", error);
       if (getHttpStatus(error) === 409) {

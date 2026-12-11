@@ -97,7 +97,7 @@ function LegalPage() {
               </p>
               <h2 className="text-lg font-bold text-foreground">2. Cancellations & Refunds</h2>
               <p>
-                Cancellation eligibility varies per property. Approved refunds will be processed back to the original payment method or wallet balance.
+                Cancellation eligibility varies per property. Approved cancellation refunds are credited to your Total Balance.
               </p>
             </div>
           )}

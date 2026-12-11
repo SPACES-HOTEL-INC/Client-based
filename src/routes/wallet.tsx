@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
-import { ArrowLeft, Building, Check, ChevronRight, Copy, Plus, Wallet } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useState, type FormEvent } from "react";
+import { ArrowLeft, Wallet } from "lucide-react";
+import { SignInRequiredModal } from "@/components/spaces/SignInRequiredModal";
 import {
   Dialog,
   DialogContent,
@@ -9,77 +9,97 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useAuth } from "@/hooks/useAuth";
+import { useSpaceaeon } from "@/lib/spaces-store";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SignInRequiredModal } from "@/components/spaces/SignInRequiredModal";
-import { useAuth } from "@/hooks/useAuth";
+import { fundWallet } from "@/lib/api";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/wallet")({
   head: () => ({
     meta: [
       { title: "Your wallet — Spaceaeon" },
-      { name: "description", content: "Manage your Spaceaeon wallet and withdrawal accounts." },
+      { name: "description", content: "View your total balance and wallet activity." },
     ],
   }),
   component: WalletPage,
 });
 
-const NIGERIAN_BANKS = [
-  "Access Bank",
-  "Guaranty Trust Bank (GTB)",
-  "First Bank of Nigeria",
-  "Zenith Bank",
-  "Kuda Bank",
-  "OPay",
-  "Palmpay",
-  "UBA",
-  "Wema Bank",
-  "Moniepoint Microfinance Bank",
-];
-
-type WithdrawalAccount = { bank: string; number: string; name: string };
-
 function WalletPage() {
   const { user, loading } = useAuth();
+  const { refreshWallet, wallet } = useSpaceaeon();
   const navigate = useNavigate();
-  const [withdrawalModalOpen, setWithdrawalModalOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [selectedBank, setSelectedBank] = useState("");
-  const [accountNumber, setAccountNumber] = useState("");
-  const [accountName, setAccountName] = useState("");
-  const [savedAccounts, setSavedAccounts] = useState<WithdrawalAccount[]>([]);
+  const [walletLoading, setWalletLoading] = useState(true);
+  const [walletError, setWalletError] = useState("");
+  const [fundingDialogOpen, setFundingDialogOpen] = useState(false);
+  const [fundingAmount, setFundingAmount] = useState("");
+  const [gatewayReference, setGatewayReference] = useState("");
+  const [funding, setFunding] = useState(false);
 
-  const isGuest = !user?.email;
+  useEffect(() => {
+    if (loading || !user?.email) return;
+    let active = true;
+    setWalletLoading(true);
+    setWalletError("");
 
-  const handleCopy = async () => {
+    void refreshWallet()
+      .catch((error) => {
+        console.error("Could not load wallet:", error);
+        if (active) setWalletError("Could not load your wallet. Please try again.");
+      })
+      .finally(() => {
+        if (active) setWalletLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [loading, refreshWallet, user?.email]);
+
+  const handleRefresh = async () => {
+    setWalletLoading(true);
+    setWalletError("");
     try {
-      await navigator.clipboard.writeText("9779944969");
-      setCopied(true);
-      toast.success("Account number copied to clipboard!");
-      window.setTimeout(() => setCopied(false), 2000);
+      await refreshWallet();
     } catch (error) {
-      console.error("Failed to copy wallet account number:", error);
-      toast.error("Could not copy the account number.");
+      console.error("Could not refresh wallet:", error);
+      setWalletError("Could not load your wallet. Please try again.");
+    } finally {
+      setWalletLoading(false);
     }
   };
 
-  const handleAddWithdrawalAccount = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleFundingSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedBank || accountNumber.length !== 10) {
-      toast.error("Please select a bank and enter a valid 10-digit account number.");
+    if (funding) return;
+    const amount = Number(fundingAmount);
+    const reference = gatewayReference.trim();
+    if (!Number.isFinite(amount) || amount <= 0 || !reference) {
+      toast.error("Enter a valid amount and a confirmed gateway payment reference.");
       return;
     }
 
-    setSavedAccounts((accounts) => [
-      ...accounts,
-      { bank: selectedBank, number: accountNumber, name: accountName || "Verified Account" },
-    ]);
-    toast.success("Withdrawal account saved successfully!");
-    setWithdrawalModalOpen(false);
-    setSelectedBank("");
-    setAccountNumber("");
-    setAccountName("");
+    setFunding(true);
+    try {
+      await fundWallet({ amount, currency: "NGN", reference });
+      setFundingDialogOpen(false);
+      setFundingAmount("");
+      setGatewayReference("");
+      toast.success("Wallet funding confirmed.");
+      try {
+        await refreshWallet();
+      } catch (refreshError) {
+        console.error("Could not refresh wallet after funding:", refreshError);
+        toast.error("Funding succeeded, but wallet balance could not be refreshed.");
+      }
+    } catch (fundingError) {
+      console.error("Wallet funding was not confirmed:", fundingError);
+      toast.error("Wallet funding could not be confirmed. Verify the gateway payment reference.");
+    } finally {
+      setFunding(false);
+    }
   };
 
   if (loading) {
@@ -90,7 +110,7 @@ function WalletPage() {
     );
   }
 
-  if (isGuest) {
+  if (!user?.email) {
     return (
       <SignInRequiredModal isOpen onClose={() => navigate({ to: "/profile", replace: true })} />
     );
@@ -108,165 +128,139 @@ function WalletPage() {
         </Link>
         <div>
           <h1 className="font-display text-2xl font-bold">Wallet</h1>
-          <p className="text-sm text-muted-foreground">Manage your balance and payment accounts</p>
+          <p className="text-sm text-muted-foreground">Your balance and recent activity</p>
         </div>
       </div>
 
-      <section className="overflow-hidden rounded-3xl border border-border">
-        <div className="space-y-5 bg-emerald-900 p-6 text-white md:p-8">
-          <div className="flex items-center justify-between gap-3">
-            <span className="flex items-center gap-2 font-semibold">
-              <Wallet className="size-5" /> Wallet balance
-            </span>
-            <button
-              type="button"
-              onClick={() => toast.info("Direct funding initiated")}
-              className="flex items-center gap-1 rounded-full bg-white/20 px-3 py-1.5 text-xs backdrop-blur transition hover:bg-white/30"
-            >
-              <Plus className="size-3" /> Add Money
-            </button>
-          </div>
-
-          <div className="py-2 text-center">
-            <p className="text-xs text-emerald-200">Total Balance · NGN</p>
-            <p className="mt-1 text-4xl font-extrabold">₦0</p>
-          </div>
-
-          <div className="flex items-center justify-between rounded-full bg-white px-4 py-2.5 text-xs font-semibold text-slate-900 shadow-sm">
-            <span className="truncate">Paystack-Titan | 9779944969</span>
-            <button
-              type="button"
-              aria-label="Copy wallet account number"
-              onClick={handleCopy}
-              className="rounded-full p-1 hover:bg-slate-100"
-            >
-              {copied ? <Check className="size-4 text-emerald-600" /> : <Copy className="size-4" />}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 divide-x divide-emerald-800/60 pt-2 text-center text-xs">
-            <div>
-              <p className="text-emerald-300">MAIN BALANCE</p>
-              <p className="mt-0.5 text-base font-bold text-white">₦0</p>
-            </div>
-            <div>
-              <p className="text-emerald-300">Spaceaeon CREDITS</p>
-              <p className="mt-0.5 text-base font-bold text-white">₦0</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-5 bg-card p-5 md:p-6">
-          <button
+      <section className="space-y-5 rounded-3xl bg-emerald-900 p-6 text-white md:p-8">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 font-semibold">
+            <Wallet className="size-5" /> Total Balance
+          </h2>
+          <Button
             type="button"
-            onClick={() => setWithdrawalModalOpen(true)}
-            className="flex w-full items-center justify-between rounded-xl border border-border p-3.5 text-sm font-medium transition hover:bg-secondary"
+            variant="secondary"
+            className="rounded-full"
+            onClick={() => setFundingDialogOpen(true)}
           >
-            <span className="flex items-center gap-2.5">
-              <Building className="size-4 text-emerald-600" /> Refund / Withdraw to bank
-            </span>
-            <ChevronRight className="size-4 text-muted-foreground" />
-          </button>
-
-          <section className="space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Manage Withdrawal Accounts
-              </h2>
-              <button
-                type="button"
-                onClick={() => setWithdrawalModalOpen(true)}
-                className="text-xs font-semibold text-primary hover:underline"
-              >
-                + Add New
-              </button>
-            </div>
-            {savedAccounts.length === 0 ? (
-              <p className="py-2 text-xs italic text-muted-foreground">
-                No bank accounts added yet.
-              </p>
-            ) : (
-              savedAccounts.map((account, index) => (
-                <div
-                  key={`${account.number}-${index}`}
-                  className="flex items-center justify-between rounded-xl border border-border p-3 text-xs"
-                >
-                  <div>
-                    <p className="font-bold">{account.bank}</p>
-                    <p className="text-muted-foreground">
-                      {account.number} · {account.name}
-                    </p>
-                  </div>
-                </div>
-              ))
-            )}
-          </section>
-
-          <section className="space-y-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Manage Cards
-            </h2>
-            <button
-              type="button"
-              onClick={() => toast.info("Card linking gateway feature")}
-              className="flex w-full items-center gap-2 rounded-xl border border-dashed border-border p-3 text-xs font-medium transition hover:bg-secondary"
-            >
-              <Plus className="size-4 text-primary" /> Add new debit card
-            </button>
-          </section>
+            Fund Wallet
+          </Button>
         </div>
+        <p className="py-2 text-center text-4xl font-extrabold">
+          {walletLoading && !wallet
+            ? "Loading…"
+            : wallet
+              ? new Intl.NumberFormat("en", {
+                  style: "currency",
+                  currency: wallet.currency,
+                }).format(wallet.balance)
+              : "—"}
+        </p>
       </section>
 
-      <Dialog open={withdrawalModalOpen} onOpenChange={setWithdrawalModalOpen}>
+      <section className="space-y-3 rounded-3xl border border-border bg-card p-5 md:p-6">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-lg font-semibold">Wallet activity</h2>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="rounded-xl"
+            disabled={walletLoading}
+            onClick={() => void handleRefresh()}
+          >
+            Refresh
+          </Button>
+        </div>
+        {walletError ? (
+          <p role="alert" className="py-4 text-sm text-destructive">
+            {walletError}
+          </p>
+        ) : walletLoading && !wallet ? (
+          <p className="py-4 text-sm text-muted-foreground">Loading wallet activity…</p>
+        ) : !wallet || wallet.transactions.length === 0 ? (
+          <p className="py-4 text-sm text-muted-foreground">No wallet activity yet.</p>
+        ) : (
+          <ol className="divide-y divide-border">
+            {wallet.transactions.map((transaction) => (
+              <li
+                key={transaction.id}
+                className="flex items-center justify-between gap-4 py-4 first:pt-2 last:pb-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-medium">{transaction.description}</p>
+                  <p className="text-xs capitalize text-muted-foreground">
+                    {transaction.transaction_type.replaceAll("_", " ")} · {transaction.status}
+                  </p>
+                  {transaction.reference && (
+                    <p className="text-xs text-muted-foreground">
+                      Reference: {transaction.reference}
+                    </p>
+                  )}
+                  <time className="text-xs text-muted-foreground" dateTime={transaction.created_at}>
+                    {new Intl.DateTimeFormat("en", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    }).format(new Date(transaction.created_at))}
+                  </time>
+                </div>
+                <p className="shrink-0 text-sm font-semibold">
+                  {transaction.transaction_type.toLowerCase().includes("debit") ||
+                  transaction.transaction_type.toLowerCase().includes("payment") ||
+                  transaction.amount < 0
+                    ? "−"
+                    : "+"}
+                  {new Intl.NumberFormat("en", {
+                    style: "currency",
+                    currency: wallet.currency,
+                  }).format(Math.abs(transaction.amount))}
+                </p>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+
+      <Dialog
+        open={fundingDialogOpen}
+        onOpenChange={(open) => {
+          if (!funding) setFundingDialogOpen(open);
+        }}
+      >
         <DialogContent className="max-w-md rounded-3xl p-6">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold">Add Withdrawal Bank Account</DialogTitle>
+            <DialogTitle>Fund your wallet</DialogTitle>
             <DialogDescription>
-              Enter your bank details to receive withdrawals and refunds.
+              Submit the reference after your gateway confirms payment. The server validates the
+              reference before crediting your Total Balance.
             </DialogDescription>
           </DialogHeader>
-
-          <form onSubmit={handleAddWithdrawalAccount} className="space-y-4 pt-3">
+          <form onSubmit={handleFundingSubmit} className="space-y-4 pt-3">
             <div className="space-y-1.5">
-              <Label htmlFor="bank">Select Bank</Label>
-              <select
-                id="bank"
-                value={selectedBank}
-                onChange={(event) => setSelectedBank(event.target.value)}
-                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                <option value="">-- Choose Bank --</option>
-                {NIGERIAN_BANKS.map((bank) => (
-                  <option key={bank} value={bank}>
-                    {bank}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="account-number">Account Number</Label>
+              <Label htmlFor="wallet-funding-amount">Amount (NGN)</Label>
               <Input
-                id="account-number"
-                maxLength={10}
-                placeholder="0123456789"
-                value={accountNumber}
-                onChange={(event) => {
-                  setAccountNumber(event.target.value);
-                  setAccountName(event.target.value.length === 10 ? "Verified Account Holder" : "");
-                }}
+                id="wallet-funding-amount"
+                type="number"
+                min="1"
+                step="0.01"
+                required
+                value={fundingAmount}
+                onChange={(event) => setFundingAmount(event.target.value)}
                 className="h-11 rounded-xl"
               />
             </div>
-
-            {accountName && (
-              <p className="rounded-lg bg-emerald-50 p-2.5 text-xs font-medium text-emerald-600 dark:bg-emerald-950/40">
-                Account Name: <strong>{accountName}</strong>
-              </p>
-            )}
-
-            <Button type="submit" className="h-11 w-full rounded-xl">
-              Save Account
+            <div className="space-y-1.5">
+              <Label htmlFor="wallet-gateway-reference">Confirmed gateway reference</Label>
+              <Input
+                id="wallet-gateway-reference"
+                required
+                value={gatewayReference}
+                onChange={(event) => setGatewayReference(event.target.value)}
+                className="h-11 rounded-xl"
+              />
+            </div>
+            <Button type="submit" className="h-11 w-full rounded-xl" disabled={funding}>
+              {funding ? "Verifying…" : "Verify and fund"}
             </Button>
           </form>
         </DialogContent>

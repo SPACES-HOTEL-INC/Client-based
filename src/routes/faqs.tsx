@@ -80,7 +80,7 @@ const FAQ_DATA = [
   },
   {
     q: "How long do refunds take?",
-    a: "Approved refunds are credited to your Spaceaeon Wallet immediately, or to your bank account within 3–5 working days.",
+    a: "Approved cancellation refunds are credited to your Total Balance immediately.",
   },
   {
     q: "How do I contact support?",

@@ -37,7 +37,7 @@ export const Route = createFileRoute("/profile")({
   head: () => ({
     meta: [
       { title: "Your profile — Spaceaeon" },
-      { name: "description", content: "Manage your Spaceaeon account, wallet, bank withdrawal details, and preferences." },
+      { name: "description", content: "Manage your Spaceaeon account, wallet, and preferences." },
     ],
   }),
   component: ProfilePage,

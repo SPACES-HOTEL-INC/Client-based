@@ -1,4 +1,10 @@
-import { getPropertyDisplayName, normalizePropertyType, properties, type Property as FrontProperty, type Room as FrontRoom } from "./data";
+import {
+  getPropertyDisplayName,
+  normalizePropertyType,
+  properties,
+  type Property as FrontProperty,
+  type Room as FrontRoom,
+} from "./data";
 import axios, {
   InternalAxiosRequestConfig,
   AxiosResponse,
@@ -20,7 +26,9 @@ function resolveApiBase(value: string | undefined) {
 }
 
 // Base URL without /api/v1 so we can append it cleanly
-export const API_BASE = resolveApiBase(import.meta.env.VITE_API_URL || 'https://backend.spaceaeon.online');
+export const API_BASE = resolveApiBase(
+  import.meta.env.VITE_API_URL || "https://backend.spaceaeon.online",
+);
 
 // Simple in-memory cache for GET results (stale-while-revalidate)
 const CACHE_TTL = 30 * 1000; // 30s
@@ -41,7 +49,9 @@ function mapRoom(b: BackendRoom): FrontRoom {
   const size = b.size ?? 25;
   const amenities = b.amenities ?? [];
   const rate = Math.round(b.price_per_night ?? b.price ?? 0);
-  const images = Array.isArray(b.images) ? b.images.filter((image: unknown): image is string => typeof image === "string") : undefined;
+  const images = Array.isArray(b.images)
+    ? b.images.filter((image: unknown): image is string => typeof image === "string")
+    : undefined;
   return {
     id,
     name,
@@ -66,7 +76,7 @@ function mapProperty(b: BackendProperty, rooms: FrontRoom[]): FrontProperty {
   const rating = Number(b.avg_rating ?? 0) || 0;
   const reviews = Number(b.total_reviews ?? 0) || 0;
   const price = rooms.length ? Math.min(...rooms.map((r) => r.rate)) : 0;
-  const capacity = Math.max(1, ...(rooms.map((r) => r.occupancy || 1)));
+  const capacity = Math.max(1, ...rooms.map((r) => r.occupancy || 1));
   const beds = rooms.length;
   const baths = 1;
   const host = getPropertyDisplayName(b.hotel_name, b.title, b.name);
@@ -135,7 +145,7 @@ export async function fetchProperties() {
         } catch (e) {
           return mapProperty(p, []);
         }
-      })
+      }),
     );
     return out;
   } catch (err) {
@@ -237,7 +247,13 @@ function mapPublicRoomsToProperties(data: any[]): FrontProperty[] {
   });
 }
 
-export async function searchRooms(filters?: { city?: string; min_price?: number; max_price?: number; property_type?: string; limit?: number }) {
+export async function searchRooms(filters?: {
+  city?: string;
+  min_price?: number;
+  max_price?: number;
+  property_type?: string;
+  limit?: number;
+}) {
   try {
     const qs = new URLSearchParams();
     if (filters?.city) qs.set("city", filters.city);
@@ -335,8 +351,10 @@ function clearStoredTokens() {
 }
 
 function isAuthEndpoint(url?: string) {
-  return /^\/?api\/v1\/auth\/(login|refresh)(?:[/?#]|$)/.test(url ?? "") ||
-    /^\/?auth\/(login|refresh)(?:[/?#]|$)/.test(url ?? "");
+  return (
+    /^\/?api\/v1\/auth\/(login|refresh)(?:[/?#]|$)/.test(url ?? "") ||
+    /^\/?auth\/(login|refresh)(?:[/?#]|$)/.test(url ?? "")
+  );
 }
 
 api.interceptors.request.use(
@@ -351,7 +369,7 @@ api.interceptors.request.use(
     }
     return config;
   },
-  (error: AxiosError) => Promise.reject(error)
+  (error: AxiosError) => Promise.reject(error),
 );
 
 api.interceptors.response.use(
@@ -384,8 +402,7 @@ api.interceptors.response.use(
     }
 
     if (!refreshPromise) {
-      const refreshUrl =
-        `${API_BASE}/api/v1/auth/refresh?refresh_token=${encodeURIComponent(refreshToken)}`;
+      const refreshUrl = `${API_BASE}/api/v1/auth/refresh?refresh_token=${encodeURIComponent(refreshToken)}`;
       refreshPromise = axios
         .post<TokenResponse>(refreshUrl)
         .then(({ data }) => {
@@ -421,7 +438,7 @@ api.interceptors.response.use(
     } catch (refreshError) {
       return Promise.reject(refreshError);
     }
-  }
+  },
 );
 
 // ==========================================
@@ -431,7 +448,7 @@ api.interceptors.response.use(
 export async function fetchPropertyReviews(propertyId: string) {
   try {
     const res = await api.get(`/reviews/property/${propertyId}`);
-    return Array.isArray(res.data) ? res.data : res.data?.data ?? [];
+    return Array.isArray(res.data) ? res.data : (res.data?.data ?? []);
   } catch (err) {
     console.error("fetchPropertyReviews error:", err);
     return [];
@@ -466,6 +483,130 @@ export async function createBookingReservation(payload: {
 }) {
   const res = await api.post<BookingReservationResponse>("/bookings/", payload);
   return res.data;
+}
+
+export async function fetchMyBookings(): Promise<Record<string, unknown>[]> {
+  const res = await api.get<unknown>("/bookings/mine");
+  const data = res.data;
+  const bookings = Array.isArray(data)
+    ? data
+    : data && typeof data === "object" && "data" in data && Array.isArray(data.data)
+      ? data.data
+      : data && typeof data === "object" && "bookings" in data && Array.isArray(data.bookings)
+        ? data.bookings
+        : null;
+
+  if (!bookings || !bookings.every((booking) => booking && typeof booking === "object")) {
+    throw new Error("The bookings endpoint returned an invalid response.");
+  }
+
+  return bookings as Record<string, unknown>[];
+}
+
+export type WalletBalance = {
+  balance: number;
+  currency: string;
+};
+
+export type WalletTransaction = {
+  id: string;
+  booking_id: string | null;
+  transaction_type: string;
+  status: string;
+  amount: number;
+  balance_before: number;
+  balance_after: number;
+  reference: string;
+  description: string;
+  created_at: string;
+};
+
+function unwrapApiData(value: unknown): unknown {
+  if (value && typeof value === "object" && !Array.isArray(value) && "data" in value) {
+    return value.data;
+  }
+  return value;
+}
+
+function walletNumber(record: Record<string, unknown>, key: string) {
+  const value = record[key];
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`Wallet response has an invalid ${key}.`);
+  }
+  return value;
+}
+
+function walletString(record: Record<string, unknown>, key: string) {
+  const value = record[key];
+  if (typeof value !== "string") {
+    throw new Error(`Wallet response has an invalid ${key}.`);
+  }
+  return value;
+}
+
+export async function fetchWalletBalance(): Promise<WalletBalance> {
+  const res = await api.get<unknown>("/payments/wallet/balance");
+  const data = unwrapApiData(res.data);
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("The wallet balance endpoint returned an invalid response.");
+  }
+
+  const record = data as Record<string, unknown>;
+  const currency = walletString(record, "currency");
+  if (!currency.trim()) throw new Error("The wallet balance response has no currency.");
+  return { balance: walletNumber(record, "balance"), currency };
+}
+
+export async function fetchWalletTransactions(): Promise<WalletTransaction[]> {
+  const res = await api.get<unknown>("/payments/wallet/transactions");
+  let data = unwrapApiData(res.data);
+  if (data && typeof data === "object" && !Array.isArray(data) && "transactions" in data) {
+    data = data.transactions;
+  }
+  if (!Array.isArray(data)) {
+    throw new Error("The wallet transactions endpoint returned an invalid response.");
+  }
+
+  return data.map((transaction, index) => {
+    if (!transaction || typeof transaction !== "object" || Array.isArray(transaction)) {
+      throw new Error(`Wallet transaction ${index} is invalid.`);
+    }
+
+    const record = transaction as Record<string, unknown>;
+    const id = record["id"];
+    const bookingId = record["booking_id"];
+    if (typeof id !== "string" && typeof id !== "number") {
+      throw new Error(`Wallet transaction ${index} has an invalid id.`);
+    }
+    if (bookingId !== null && typeof bookingId !== "string" && typeof bookingId !== "number") {
+      throw new Error(`Wallet transaction ${index} has an invalid booking_id.`);
+    }
+
+    return {
+      id: String(id),
+      booking_id: bookingId === null ? null : String(bookingId),
+      transaction_type: walletString(record, "transaction_type"),
+      status: walletString(record, "status"),
+      amount: walletNumber(record, "amount"),
+      balance_before: walletNumber(record, "balance_before"),
+      balance_after: walletNumber(record, "balance_after"),
+      reference: walletString(record, "reference"),
+      description: walletString(record, "description"),
+      created_at: walletString(record, "created_at"),
+    };
+  });
+}
+
+export async function fundWallet(payload: { amount: number; currency: "NGN"; reference: string }) {
+  const res = await api.post<WalletTransaction>("/payments/wallet/fund", payload);
+  const transaction = res.data;
+  if (
+    transaction.status.toLowerCase() !== "success" ||
+    transaction.transaction_type.toLowerCase() !== "credit"
+  ) {
+    throw new Error("Wallet funding was not confirmed by the server.");
+  }
+  return transaction;
 }
 
 export type PaymentMethod = "card" | "bank_transfer";
