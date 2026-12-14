@@ -5,7 +5,11 @@ import { api, SESSION_EXPIRED_EVENT } from "@/lib/api";
 export interface User {
   id: string;
   email: string;
+  firstName?: string;
+  first_name?: string;
+  fullName?: string;
   full_name?: string;
+  name?: string;
   phone_number?: string;
   role?: string;
   is_verified?: boolean;
@@ -88,9 +92,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   return (
-    <AuthContext.Provider
-      value={{ user, loading, login, logout, fetchCurrentUser, updateUser }}
-    >
+    <AuthContext.Provider value={{ user, loading, login, logout, fetchCurrentUser, updateUser }}>
       {children}
     </AuthContext.Provider>
   );
