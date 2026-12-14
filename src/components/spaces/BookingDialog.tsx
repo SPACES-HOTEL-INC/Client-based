@@ -246,93 +246,147 @@ export function BookingDialog({
         if (!isOpen) setTimeout(reset, 250);
       }}
     >
-      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto rounded-3xl">
-        <DialogHeader className="text-left">
-          <DialogTitle className="font-display text-xl">{property.title}</DialogTitle>
-          <p className="text-sm text-muted-foreground">{room.name}</p>
-        </DialogHeader>
+      <DialogContent
+        closeClassName="top-[max(1rem,env(safe-area-inset-top))] sm:top-4"
+        overlayClassName="bg-black/45"
+        className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 shadow-xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:mx-auto sm:h-auto sm:w-[calc(100%-2rem)] sm:max-h-[88vh] sm:max-w-2xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:p-0 lg:max-w-3xl"
+      >
+        <div className="shrink-0 border-b border-border px-4 pb-3 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 sm:pt-6 lg:px-8">
+          <DialogHeader className="text-left">
+            <DialogTitle className="pr-10 font-display text-xl">{property.title}</DialogTitle>
+            <p className="text-sm text-muted-foreground">{room.name}</p>
+          </DialogHeader>
 
-        <div className="flex items-center justify-between">
-          <Button
-            type="button"
-            variant="ghost"
-            className="-ml-2"
-            disabled={loading}
-            onClick={() => (step === "dates" ? onOpenChange(false) : setStep("dates"))}
-          >
-            <ArrowLeft className="size-4" />
-            {step === "dates" ? "Back to property" : "Back to dates"}
-          </Button>
-          <p className="text-xs font-medium text-muted-foreground">
-            Step {step === "dates" ? "1" : "2"} of 2
-          </p>
+          <div className="mt-3 flex items-center justify-between">
+            <Button
+              type="button"
+              variant="ghost"
+              className="-ml-2 h-9"
+              disabled={loading}
+              onClick={() => (step === "dates" ? onOpenChange(false) : setStep("dates"))}
+            >
+              <ArrowLeft className="size-4" />
+              {step === "dates" ? "Back to property" : "Back to dates"}
+            </Button>
+            <p className="rounded-full bg-secondary px-3 py-1 text-xs font-medium text-muted-foreground">
+              Step {step === "dates" ? "1" : "2"} of 2
+            </p>
+          </div>
         </div>
 
-        {step === "dates" && (
-          <div className="space-y-5">
-            <section className="space-y-3 rounded-2xl border border-border bg-card p-4">
-              <DateStepper
-                label="Check In"
-                value={checkIn}
-                minDate={today()}
-                onChange={updateCheckIn}
-                onValidityChange={(isValid) =>
-                  setDateInputsValid((current) =>
-                    current.checkIn === isValid ? current : { ...current, checkIn: isValid },
-                  )
-                }
-              />
-              <div className="border-t border-border" />
-              <DateStepper
-                label="Check Out"
-                value={checkOut}
-                minDate={minimumCheckOut}
-                onChange={updateCheckOut}
-                onValidityChange={(isValid) =>
-                  setDateInputsValid((current) =>
-                    current.checkOut === isValid ? current : { ...current, checkOut: isValid },
-                  )
-                }
-              />
-            </section>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-6 lg:px-8">
+          {step === "dates" && (
+            <div className="mx-auto w-full max-w-2xl space-y-5">
+              <section className="grid gap-4 rounded-2xl border border-border bg-card p-4 md:grid-cols-2 md:p-5">
+                <DateStepper
+                  label="Check In"
+                  value={checkIn}
+                  minDate={today()}
+                  onChange={updateCheckIn}
+                  onValidityChange={(isValid) =>
+                    setDateInputsValid((current) =>
+                      current.checkIn === isValid ? current : { ...current, checkIn: isValid },
+                    )
+                  }
+                />
+                <div className="border-t border-border md:hidden" />
+                <DateStepper
+                  label="Check Out"
+                  value={checkOut}
+                  minDate={minimumCheckOut}
+                  onChange={updateCheckOut}
+                  onValidityChange={(isValid) =>
+                    setDateInputsValid((current) =>
+                      current.checkOut === isValid ? current : { ...current, checkOut: isValid },
+                    )
+                  }
+                />
+              </section>
 
-            <div className="flex items-center justify-between rounded-2xl border border-border p-4">
-              <div>
-                <p className="font-medium">Guests</p>
-                <p className="text-sm text-muted-foreground">Max {room.occupancy}</p>
+              <div className="flex items-center justify-between rounded-2xl border border-border p-4">
+                <div>
+                  <p className="font-medium">Guests</p>
+                  <p className="text-sm text-muted-foreground">Max {room.occupancy}</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    className="size-10 rounded-full"
+                    aria-label="Remove one guest"
+                    disabled={guests <= 1}
+                    onClick={() => setGuests((current) => Math.max(1, current - 1))}
+                  >
+                    <Minus className="size-4" />
+                  </Button>
+                  <span className="w-6 text-center text-lg font-semibold">{guests}</span>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    className="size-10 rounded-full"
+                    aria-label="Add one guest"
+                    disabled={guests >= room.occupancy}
+                    onClick={() => setGuests((current) => Math.min(room.occupancy, current + 1))}
+                  >
+                    <Plus className="size-4" />
+                  </Button>
+                </div>
               </div>
-              <div className="flex items-center gap-3">
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="outline"
-                  className="size-10 rounded-full"
-                  aria-label="Remove one guest"
-                  disabled={guests <= 1}
-                  onClick={() => setGuests((current) => Math.max(1, current - 1))}
-                >
-                  <Minus className="size-4" />
-                </Button>
-                <span className="w-6 text-center text-lg font-semibold">{guests}</span>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="outline"
-                  className="size-10 rounded-full"
-                  aria-label="Add one guest"
-                  disabled={guests >= room.occupancy}
-                  onClick={() => setGuests((current) => Math.min(room.occupancy, current + 1))}
-                >
-                  <Plus className="size-4" />
-                </Button>
-              </div>
+
+              <p className="rounded-xl bg-secondary px-4 py-3 text-center text-sm">
+                <strong className="font-bold">
+                  {nights} night{nights === 1 ? "" : "s"}
+                </strong>
+              </p>
             </div>
+          )}
 
-            <p className="rounded-xl bg-secondary px-4 py-3 text-center text-sm">
-              <strong className="font-bold">
-                {nights} night{nights === 1 ? "" : "s"}
-              </strong>
-            </p>
+          {step === "summary" && (
+            <div className="mx-auto grid w-full max-w-3xl gap-5 md:grid-cols-2 md:items-start md:gap-6">
+              <section className="space-y-4 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
+                <div>
+                  <h2 className="font-display text-lg font-bold">Your stay</h2>
+                  <p className="text-sm text-muted-foreground">
+                    {property.title} · {room.name}
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <SummaryItem label="Check-in" value={formatDateLabel(checkIn)} />
+                  <SummaryItem label="Check-out" value={formatDateLabel(checkOut)} />
+                </div>
+                <div className="flex items-center justify-between border-t border-border pt-3 text-sm">
+                  <span className="text-muted-foreground">Nights · Guests</span>
+                  <span className="font-semibold">
+                    {nights} · {guests}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground">Booked by</span>
+                  <span className="font-semibold">{user.firstName}</span>
+                </div>
+              </section>
+
+              <section className="space-y-3 rounded-2xl border border-border bg-card p-4 text-sm sm:p-5">
+                <h2 className="font-display text-lg font-bold">Price breakdown</h2>
+                <Row
+                  label={`${formatMoney(room.rate, currency)} × ${nights} nights`}
+                  value={formatMoney(subtotal, currency)}
+                />
+                <Row label="Service fee (5%)" value={formatMoney(serviceFee, currency)} />
+                <Row label="Refundable caution" value={formatMoney(caution, currency)} />
+                <div className="flex items-center justify-between border-t border-border pt-3 text-base font-semibold">
+                  <span>Total</span>
+                  <span>{formatMoney(total, currency)}</span>
+                </div>
+              </section>
+            </div>
+          )}
+        </div>
+
+        <div className="shrink-0 border-t border-border bg-background px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4 lg:px-8">
+          {step === "dates" ? (
             <Button
               type="button"
               className="h-12 w-full rounded-xl text-base"
@@ -343,47 +397,7 @@ export function BookingDialog({
             >
               Continue · {formatMoney(total, currency)}
             </Button>
-          </div>
-        )}
-
-        {step === "summary" && (
-          <div className="space-y-5">
-            <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm">
-              <div>
-                <h2 className="font-display text-lg font-bold">Your stay</h2>
-                <p className="text-sm text-muted-foreground">
-                  {property.title} · {room.name}
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <SummaryItem label="Check-in" value={formatDateLabel(checkIn)} />
-                <SummaryItem label="Check-out" value={formatDateLabel(checkOut)} />
-              </div>
-              <div className="flex items-center justify-between border-t border-border pt-3 text-sm">
-                <span className="text-muted-foreground">Nights · Guests</span>
-                <span className="font-semibold">
-                  {nights} · {guests}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">Booked by</span>
-                <span className="font-semibold">{user.firstName}</span>
-              </div>
-            </section>
-
-            <section className="space-y-2 text-sm">
-              <Row
-                label={`${formatMoney(room.rate, currency)} × ${nights} nights`}
-                value={formatMoney(subtotal, currency)}
-              />
-              <Row label="Service fee (5%)" value={formatMoney(serviceFee, currency)} />
-              <Row label="Refundable caution" value={formatMoney(caution, currency)} />
-              <div className="mt-2 flex items-center justify-between border-t border-border pt-3 text-base font-semibold">
-                <span>Total</span>
-                <span>{formatMoney(total, currency)}</span>
-              </div>
-            </section>
-
+          ) : (
             <Button
               type="button"
               className="h-12 w-full rounded-xl text-base"
@@ -396,8 +410,8 @@ export function BookingDialog({
                 `Pay Now · ${formatMoney(total, currency)}`
               )}
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );
