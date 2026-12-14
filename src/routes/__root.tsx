@@ -5,18 +5,20 @@ import {
   createRootRouteWithContext,
   useRouter,
   useLocation,
+  useNavigate,
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { SpaceaeonProvider } from "@/lib/spaces-store";
-import { AuthProvider } from "@/hooks/useAuth";
+import { AuthProvider, useAuth } from "@/hooks/useAuth";
 import { Splash } from "@/components/spaces/Splash";
 import { BottomNav } from "@/components/spaces/BottomNav";
 import { Toaster } from "@/components/ui/sonner";
+import { SignInRequiredModal } from "@/components/spaces/SignInRequiredModal";
 
 function NotFoundComponent() {
   return (
@@ -143,12 +145,55 @@ function RootComponent() {
         <SpaceaeonProvider>
           <Splash />
           <div className={isPaymentPage ? "min-h-screen" : "min-h-screen pb-24 md:pb-28"}>
-            <Outlet />
+            <GuestAccessGuard>
+              <Outlet />
+            </GuestAccessGuard>
           </div>
           <BottomNav />
           <Toaster position="top-center" richColors />
         </SpaceaeonProvider>
       </AuthProvider>
     </QueryClientProvider>
+  );
+}
+
+const guestAccessiblePaths = new Set([
+  "/",
+  "/search",
+  "/login",
+  "/signup",
+  "/register",
+  "/verify-otp",
+  "/forgot-password",
+  "/reset-password",
+  "/legal",
+]);
+
+function GuestAccessGuard({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const isGuest = !user?.email;
+  const isRestrictedPath = !guestAccessiblePaths.has(location.pathname);
+  const shouldBlockGuest = isGuest && isRestrictedPath;
+
+  useEffect(() => {
+    if (loading || !shouldBlockGuest) return;
+    setAuthModalOpen(true);
+    void navigate({ to: "/search", replace: true });
+  }, [loading, navigate, shouldBlockGuest]);
+
+  return (
+    <>
+      {shouldBlockGuest ? null : children}
+      <SignInRequiredModal
+        isOpen={authModalOpen || (shouldBlockGuest && !loading)}
+        onClose={() => {
+          setAuthModalOpen(false);
+          void navigate({ to: "/search", replace: true });
+        }}
+      />
+    </>
   );
 }

@@ -1,14 +1,20 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Heart, MapPin, Star, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { normalizePropertyType, type Property } from "@/lib/data";
 import { formatMoney, useSpaceaeon } from "@/lib/spaces-store";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/hooks/useAuth";
+import { SignInRequiredModal } from "@/components/spaces/SignInRequiredModal";
 
 export function PropertyCard({ property }: { property: Property | any }) {
   const { currency, favorites, toggleFavorite } = useSpaceaeon();
+  const { user, loading: authLoading } = useAuth();
+  const navigate = useNavigate();
   const [index, setIndex] = useState(0);
   const [isImageHovered, setIsImageHovered] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [pendingAuthCheck, setPendingAuthCheck] = useState(false);
 
   // Support both `Property` shape and raw `room` payloads (room mapped to property-like object)
   const isRoom = property && property.price_per_night != null;
@@ -35,6 +41,29 @@ export function PropertyCard({ property }: { property: Property | any }) {
   useEffect(() => {
     setIndex((currentIndex) => (images.length ? currentIndex % images.length : 0));
   }, [images.length]);
+
+  useEffect(() => {
+    if (authLoading || !pendingAuthCheck) return;
+    setPendingAuthCheck(false);
+    if (user?.email) {
+      void navigate({ to: "/property/$id", params: { id } });
+    } else {
+      setAuthModalOpen(true);
+    }
+  }, [authLoading, id, navigate, pendingAuthCheck, user?.email]);
+
+  const handlePropertyLinkClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (authLoading) {
+      event.preventDefault();
+      setPendingAuthCheck(true);
+      return;
+    }
+
+    if (!user?.email) {
+      event.preventDefault();
+      setAuthModalOpen(true);
+    }
+  };
   
   // Title / Name resolution
   const displayTitle = property?.name ?? property?.title ?? property?.hotel_name ?? "";
@@ -56,6 +85,7 @@ export function PropertyCard({ property }: { property: Property | any }) {
   const propertyLink = { to: "/property/$id" as const, params: { id } };
 
   return (
+    <>
     <article className="card-elevated group overflow-hidden">
         <div
           className="relative aspect-[4/3] overflow-hidden"
@@ -64,6 +94,7 @@ export function PropertyCard({ property }: { property: Property | any }) {
         >
           <Link
             {...propertyLink}
+            onClick={handlePropertyLinkClick}
             aria-label={`View details for ${displayTitle}`}
             className="block size-full"
           >
@@ -131,6 +162,7 @@ export function PropertyCard({ property }: { property: Property | any }) {
         <div className="space-y-2 p-4">
           <Link
             {...propertyLink}
+            onClick={handlePropertyLinkClick}
             className="line-clamp-1 font-display text-base font-semibold hover:text-primary"
           >
             {displayTitle}
@@ -153,6 +185,7 @@ export function PropertyCard({ property }: { property: Property | any }) {
             </span>
             <Link
               {...propertyLink}
+              onClick={handlePropertyLinkClick}
               className="text-xs font-semibold text-primary"
             >
               View details
@@ -160,6 +193,8 @@ export function PropertyCard({ property }: { property: Property | any }) {
           </div>
         </div>
     </article>
+      <SignInRequiredModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+    </>
   );
 }
 

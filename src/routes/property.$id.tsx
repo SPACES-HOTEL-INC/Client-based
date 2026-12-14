@@ -1,4 +1,4 @@
-import { createFileRoute, notFound, useNavigate, useRouter } from "@tanstack/react-router";
+import { createFileRoute, notFound, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
@@ -29,6 +29,13 @@ import { useAuth } from "@/hooks/useAuth";
 import { SignInRequiredModal } from "@/components/spaces/SignInRequiredModal";
 
 export const Route = createFileRoute("/property/$id")({
+  beforeLoad: () => {
+    if (typeof window === "undefined") return;
+    const token = window.localStorage.getItem("access_token") || window.localStorage.getItem("token");
+    if (!token) {
+      throw redirect({ to: "/search", search: { signInRequired: true } });
+    }
+  },
   loader: async ({ params }) => {
     try {
       const propertyData = await fetchProperty(params.id);

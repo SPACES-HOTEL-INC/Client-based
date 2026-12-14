@@ -15,11 +15,12 @@ import { Link } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/useAuth";
 import { SignInRequiredModal } from "@/components/spaces/SignInRequiredModal";
 
-type SearchParams = { type?: string | undefined };
+type SearchParams = { type?: string | undefined; signInRequired?: boolean };
 
 export const Route = createFileRoute("/search")({
   validateSearch: (search: Record<string, unknown>): SearchParams => ({
     type: typeof search["type"] === "string" ? (search["type"] as string) : undefined,
+    signInRequired: search["signInRequired"] === true || search["signInRequired"] === "true",
   }),
   head: () => ({
     meta: [
@@ -37,7 +38,7 @@ const MAX_PRICE = 1000000;
 const SEARCH_PROPERTY_TYPES = PROPERTY_TYPES.filter((type) => type !== "Dining");
 
 function SearchPage() {
-  const { type } = Route.useSearch();
+  const { type, signInRequired } = Route.useSearch();
   const { currency } = useSpaceaeon();
   const { user, loading: authLoading } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -88,6 +89,10 @@ function SearchPage() {
   useEffect(() => {
     if (type) setTypes([type]);
   }, [type]);
+
+  useEffect(() => {
+    if (signInRequired && !authLoading && !user?.email) setAuthModalOpen(true);
+  }, [authLoading, signInRequired, user?.email]);
 
   const results = useMemo(
     () => {

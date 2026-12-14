@@ -9,7 +9,7 @@ const items = [
   { to: "/search", label: "Search", icon: Search, exact: false, protected: false },
   { to: "/bookings", label: "Bookings", icon: CalendarCheck, exact: false, protected: true },
   { to: "/support", label: "Support", icon: Headphones, exact: false, protected: true },
-  { to: "/profile", label: "Profile", icon: User, exact: false, protected: false },
+  { to: "/profile", label: "Profile", icon: User, exact: false, protected: true },
 ];
 
 export function BottomNav() {
