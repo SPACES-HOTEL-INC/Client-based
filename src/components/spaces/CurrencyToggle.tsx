@@ -4,8 +4,8 @@ import { cn } from "@/lib/utils";
 export function CurrencyToggle({ className }: { className?: string }) {
   const { currency, setCurrency } = useSpaceaeon();
   const options = [
-    { key: "NGN" as const, label: "₦ NGN" },
-    { key: "USD" as const, label: "$ USD" },
+    { key: "NGN" as const, label: "NGN" },
+    { key: "USD" as const, label: "USD" },
   ];
   return (
     <div className={cn("inline-flex rounded-full bg-secondary p-1", className)}>

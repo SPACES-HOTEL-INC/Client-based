@@ -57,7 +57,7 @@ export function HomeHeader() {
             )
           ) : (
             <p className="mt-1 truncate font-display text-2xl font-bold tracking-tight md:text-4xl">
-              Welcome to Spaceaeon!
+              Welcome!
             </p>
           )}
         </div>

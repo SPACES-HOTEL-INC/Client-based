@@ -1,21 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, Wallet } from "lucide-react";
 import { SignInRequiredModal } from "@/components/spaces/SignInRequiredModal";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { useAuth } from "@/hooks/useAuth";
 import { useSpaceaeon } from "@/lib/spaces-store";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { fundWallet } from "@/lib/api";
-import { toast } from "sonner";
 
 export const Route = createFileRoute("/wallet")({
   head: () => ({
@@ -33,10 +22,6 @@ function WalletPage() {
   const navigate = useNavigate();
   const [walletLoading, setWalletLoading] = useState(true);
   const [walletError, setWalletError] = useState("");
-  const [fundingDialogOpen, setFundingDialogOpen] = useState(false);
-  const [fundingAmount, setFundingAmount] = useState("");
-  const [gatewayReference, setGatewayReference] = useState("");
-  const [funding, setFunding] = useState(false);
 
   useEffect(() => {
     if (loading || !user?.email) return;
@@ -68,37 +53,6 @@ function WalletPage() {
       setWalletError("Could not load your wallet. Please try again.");
     } finally {
       setWalletLoading(false);
-    }
-  };
-
-  const handleFundingSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (funding) return;
-    const amount = Number(fundingAmount);
-    const reference = gatewayReference.trim();
-    if (!Number.isFinite(amount) || amount <= 0 || !reference) {
-      toast.error("Enter a valid amount and a confirmed gateway payment reference.");
-      return;
-    }
-
-    setFunding(true);
-    try {
-      await fundWallet({ amount, currency: "NGN", reference });
-      setFundingDialogOpen(false);
-      setFundingAmount("");
-      setGatewayReference("");
-      toast.success("Wallet funding confirmed.");
-      try {
-        await refreshWallet();
-      } catch (refreshError) {
-        console.error("Could not refresh wallet after funding:", refreshError);
-        toast.error("Funding succeeded, but wallet balance could not be refreshed.");
-      }
-    } catch (fundingError) {
-      console.error("Wallet funding was not confirmed:", fundingError);
-      toast.error("Wallet funding could not be confirmed. Verify the gateway payment reference.");
-    } finally {
-      setFunding(false);
     }
   };
 
@@ -137,14 +91,6 @@ function WalletPage() {
           <h2 className="flex items-center gap-2 font-semibold">
             <Wallet className="size-5" /> Total Balance
           </h2>
-          <Button
-            type="button"
-            variant="secondary"
-            className="rounded-full"
-            onClick={() => setFundingDialogOpen(true)}
-          >
-            Fund Wallet
-          </Button>
         </div>
         <p className="py-2 text-center text-4xl font-extrabold">
           {walletLoading && !wallet
@@ -220,51 +166,6 @@ function WalletPage() {
           </ol>
         )}
       </section>
-
-      <Dialog
-        open={fundingDialogOpen}
-        onOpenChange={(open) => {
-          if (!funding) setFundingDialogOpen(open);
-        }}
-      >
-        <DialogContent className="max-w-md rounded-3xl p-6">
-          <DialogHeader>
-            <DialogTitle>Fund your wallet</DialogTitle>
-            <DialogDescription>
-              Submit the reference after your gateway confirms payment. The server validates the
-              reference before crediting your Total Balance.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleFundingSubmit} className="space-y-4 pt-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="wallet-funding-amount">Amount (NGN)</Label>
-              <Input
-                id="wallet-funding-amount"
-                type="number"
-                min="1"
-                step="0.01"
-                required
-                value={fundingAmount}
-                onChange={(event) => setFundingAmount(event.target.value)}
-                className="h-11 rounded-xl"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="wallet-gateway-reference">Confirmed gateway reference</Label>
-              <Input
-                id="wallet-gateway-reference"
-                required
-                value={gatewayReference}
-                onChange={(event) => setGatewayReference(event.target.value)}
-                className="h-11 rounded-xl"
-              />
-            </div>
-            <Button type="submit" className="h-11 w-full rounded-xl" disabled={funding}>
-              {funding ? "Verifying…" : "Verify and fund"}
-            </Button>
-          </form>
-        </DialogContent>
-      </Dialog>
     </main>
   );
 }

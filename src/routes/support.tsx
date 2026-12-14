@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { Headphones, Phone, Mail, Send } from "lucide-react";
+import { Phone, Mail, Send } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { SignInRequiredModal } from "@/components/spaces/SignInRequiredModal";
@@ -83,14 +83,9 @@ function SupportPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-5 pt-6 md:px-10">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4">
-        <div className="min-w-0">
-          <h1 className="font-display text-2xl font-bold">Support</h1>
-          <p className="text-sm text-muted-foreground">Concierge available 24/7</p>
-        </div>
-        <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-accent text-primary">
-          <Headphones className="size-6" />
-        </span>
+      <div className="min-w-0">
+        <h1 className="font-display text-2xl font-bold">Support</h1>
+        <p className="text-sm text-muted-foreground">Concierge available 24/7</p>
       </div>
 
       <div className="grid grid-cols-2 gap-3">

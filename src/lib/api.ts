@@ -597,18 +597,6 @@ export async function fetchWalletTransactions(): Promise<WalletTransaction[]> {
   });
 }
 
-export async function fundWallet(payload: { amount: number; currency: "NGN"; reference: string }) {
-  const res = await api.post<WalletTransaction>("/payments/wallet/fund", payload);
-  const transaction = res.data;
-  if (
-    transaction.status.toLowerCase() !== "success" ||
-    transaction.transaction_type.toLowerCase() !== "credit"
-  ) {
-    throw new Error("Wallet funding was not confirmed by the server.");
-  }
-  return transaction;
-}
-
 export type PaymentMethod = "card" | "bank_transfer";
 
 export type PaymentInitiationResponse = {
