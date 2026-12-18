@@ -635,11 +635,11 @@ export async function fetchPayment(paymentId: string) {
   return res.data;
 }
 
-export async function verifyPayment(paymentId: string, transactionId: string) {
+export async function verifyPayment(paymentId: string, transactionId?: string | null) {
   const res = await api.post<PaymentInitiationResponse>(
     `/payments/${encodeURIComponent(paymentId)}/verify`,
     null,
-    { params: { transaction_id: transactionId } },
+    transactionId ? { params: { transaction_id: transactionId } } : undefined,
   );
   return res.data;
 }

@@ -390,9 +390,7 @@ function PaymentPage() {
         const attempts = automatic ? 4 : 1;
         for (let attempt = 0; attempt < attempts; attempt++) {
           payment =
-            transactionId
-              ? await verifyPaymentWithGateway(draft.paymentId, transactionId)
-              : await fetchPayment(draft.paymentId);
+            await verifyPaymentWithGateway(draft.paymentId, transactionId);
           const updatedDraft = { ...draft, paymentStatus: payment.status };
           persistDraft(updatedDraft);
           setDraft(updatedDraft);
