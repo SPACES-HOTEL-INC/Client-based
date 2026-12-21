@@ -508,18 +508,18 @@ export type WalletBalance = {
   currency: string;
 };
 
-export type WalletTransaction = {
+export interface WalletTransaction {
   id: string;
   booking_id: string | null;
-  transaction_type: string;
-  status: string;
+  transaction_type: "credit" | "debit" | "refund" | string;
+  status: "success" | "pending" | "failed" | string;
   amount: number;
   balance_before: number;
   balance_after: number;
   reference: string;
   description: string;
   created_at: string;
-};
+}
 
 function unwrapApiData(value: unknown): unknown {
   if (value && typeof value === "object" && !Array.isArray(value) && "data" in value) {
@@ -544,7 +544,7 @@ function walletString(record: Record<string, unknown>, key: string) {
   return value;
 }
 
-export async function fetchWalletBalance(): Promise<WalletBalance> {
+export async function getWalletBalance(): Promise<WalletBalance> {
   const res = await api.get<unknown>("/payments/wallet/balance");
   const data = unwrapApiData(res.data);
   if (!data || typeof data !== "object" || Array.isArray(data)) {
@@ -557,7 +557,36 @@ export async function fetchWalletBalance(): Promise<WalletBalance> {
   return { balance: walletNumber(record, "balance"), currency };
 }
 
-export async function fetchWalletTransactions(): Promise<WalletTransaction[]> {
+function parseWalletTransaction(transaction: unknown, index = 0): WalletTransaction {
+  if (!transaction || typeof transaction !== "object" || Array.isArray(transaction)) {
+    throw new Error(`Wallet transaction ${index} is invalid.`);
+  }
+
+  const record = transaction as Record<string, unknown>;
+  const id = record["id"];
+  const bookingId = record["booking_id"];
+  if (typeof id !== "string" && typeof id !== "number") {
+    throw new Error(`Wallet transaction ${index} has an invalid id.`);
+  }
+  if (bookingId !== null && typeof bookingId !== "string" && typeof bookingId !== "number") {
+    throw new Error(`Wallet transaction ${index} has an invalid booking_id.`);
+  }
+
+  return {
+    id: String(id),
+    booking_id: bookingId === null ? null : String(bookingId),
+    transaction_type: walletString(record, "transaction_type"),
+    status: walletString(record, "status"),
+    amount: walletNumber(record, "amount"),
+    balance_before: walletNumber(record, "balance_before"),
+    balance_after: walletNumber(record, "balance_after"),
+    reference: walletString(record, "reference"),
+    description: walletString(record, "description"),
+    created_at: walletString(record, "created_at"),
+  };
+}
+
+export async function getWalletTransactions(): Promise<WalletTransaction[]> {
   const res = await api.get<unknown>("/payments/wallet/transactions");
   let data = unwrapApiData(res.data);
   if (data && typeof data === "object" && !Array.isArray(data) && "transactions" in data) {
@@ -567,35 +596,57 @@ export async function fetchWalletTransactions(): Promise<WalletTransaction[]> {
     throw new Error("The wallet transactions endpoint returned an invalid response.");
   }
 
-  return data.map((transaction, index) => {
-    if (!transaction || typeof transaction !== "object" || Array.isArray(transaction)) {
-      throw new Error(`Wallet transaction ${index} is invalid.`);
-    }
-
-    const record = transaction as Record<string, unknown>;
-    const id = record["id"];
-    const bookingId = record["booking_id"];
-    if (typeof id !== "string" && typeof id !== "number") {
-      throw new Error(`Wallet transaction ${index} has an invalid id.`);
-    }
-    if (bookingId !== null && typeof bookingId !== "string" && typeof bookingId !== "number") {
-      throw new Error(`Wallet transaction ${index} has an invalid booking_id.`);
-    }
-
-    return {
-      id: String(id),
-      booking_id: bookingId === null ? null : String(bookingId),
-      transaction_type: walletString(record, "transaction_type"),
-      status: walletString(record, "status"),
-      amount: walletNumber(record, "amount"),
-      balance_before: walletNumber(record, "balance_before"),
-      balance_after: walletNumber(record, "balance_after"),
-      reference: walletString(record, "reference"),
-      description: walletString(record, "description"),
-      created_at: walletString(record, "created_at"),
-    };
-  });
+  return data.map(parseWalletTransaction);
 }
+
+export async function fundWallet(payload: {
+  amount: number;
+  currency: string;
+  reference: string;
+}): Promise<WalletTransaction> {
+  try {
+    const res = await api.post<unknown>("/payments/wallet/fund", payload);
+    return parseWalletTransaction(unwrapApiData(res.data));
+  } catch (error) {
+    throw new Error(walletRequestErrorMessage(error, "Could not fund your wallet."));
+  }
+}
+
+export async function payWithWallet(payload: { booking_id: string }): Promise<WalletTransaction> {
+  try {
+    const res = await api.post<unknown>("/payments/wallet/pay", payload);
+    return parseWalletTransaction(unwrapApiData(res.data));
+  } catch (error) {
+    throw new Error(walletRequestErrorMessage(error, "Could not pay with your wallet."));
+  }
+}
+
+function walletRequestErrorMessage(error: unknown, fallback: string): string {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data;
+    if (data && typeof data === "object") {
+      const detail = "detail" in data ? data.detail : undefined;
+      if (Array.isArray(detail)) {
+        const message = detail.find(
+          (item): item is { msg: string } =>
+            Boolean(item) &&
+            typeof item === "object" &&
+            "msg" in item &&
+            typeof item.msg === "string",
+        )?.msg;
+        if (message) return message;
+      }
+      if (typeof detail === "string" && detail.trim()) return detail;
+      if ("message" in data && typeof data.message === "string" && data.message.trim()) {
+        return data.message;
+      }
+    }
+  }
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+export const fetchWalletBalance = getWalletBalance;
+export const fetchWalletTransactions = getWalletTransactions;
 
 export type PaymentMethod = "card" | "bank_transfer";
 

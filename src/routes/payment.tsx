@@ -1,15 +1,18 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CreditCard, Loader2, ShieldCheck, X } from "lucide-react";
+import { CreditCard, Loader2, ShieldCheck, Wallet as WalletIcon, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   cancelBookingReservation,
   fetchPayment,
   fetchMyBookings,
+  getWalletBalance,
   initiatePayment,
+  payWithWallet,
   verifyPayment as verifyPaymentWithGateway,
   type PaymentInitiationResponse,
   type PaymentMethod,
+  type WalletBalance,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
@@ -216,6 +219,9 @@ function PaymentPage() {
   const [loadingDraft, setLoadingDraft] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [walletBalance, setWalletBalance] = useState<WalletBalance | null>(null);
+  const [walletBalanceLoading, setWalletBalanceLoading] = useState(true);
+  const [walletBalanceError, setWalletBalanceError] = useState("");
   const autoVerifyStarted = useRef(false);
 
   useEffect(() => {
@@ -314,6 +320,41 @@ function PaymentPage() {
     };
   }, [bookingId, bookings, reference]);
 
+  const checkoutBookingId = draft?.bookingId;
+  const hasPaymentDraft = Boolean(draft);
+
+  useEffect(() => {
+    if (!hasPaymentDraft) return;
+    if (!checkoutBookingId) {
+      setWalletBalanceLoading(false);
+      setWalletBalanceError("Wallet payment is unavailable for this booking.");
+      return;
+    }
+
+    let active = true;
+    setWalletBalanceLoading(true);
+    setWalletBalanceError("");
+
+    void getWalletBalance()
+      .then((balance) => {
+        if (active) setWalletBalance(balance);
+      })
+      .catch((balanceError) => {
+        console.error("Could not load wallet balance for checkout:", balanceError);
+        if (active) {
+          setWalletBalance(null);
+          setWalletBalanceError("Wallet balance is unavailable right now.");
+        }
+      })
+      .finally(() => {
+        if (active) setWalletBalanceLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [checkoutBookingId, hasPaymentDraft]);
+
   const finishPayment = useCallback(
     async (paymentDraft: PaymentDraft, payment: PaymentInitiationResponse) => {
       if (!isSuccessfulStatus(payment.status) || !paymentDraft.bookingId) return false;
@@ -389,8 +430,7 @@ function PaymentPage() {
 
         const attempts = automatic ? 4 : 1;
         for (let attempt = 0; attempt < attempts; attempt++) {
-          payment =
-            await verifyPaymentWithGateway(draft.paymentId, transactionId);
+          payment = await verifyPaymentWithGateway(draft.paymentId, transactionId);
           const updatedDraft = { ...draft, paymentStatus: payment.status };
           persistDraft(updatedDraft);
           setDraft(updatedDraft);
@@ -418,6 +458,20 @@ function PaymentPage() {
     },
     [busy, draft, finishPayment],
   );
+
+  const retryWalletBalance = async () => {
+    setWalletBalanceLoading(true);
+    setWalletBalanceError("");
+    try {
+      setWalletBalance(await getWalletBalance());
+    } catch (balanceError) {
+      console.error("Could not reload wallet balance:", balanceError);
+      setWalletBalance(null);
+      setWalletBalanceError("Wallet balance is unavailable right now.");
+    } finally {
+      setWalletBalanceLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!draft?.paymentId || autoVerifyStarted.current) return;
@@ -525,6 +579,85 @@ function PaymentPage() {
     }
   };
 
+  const beginWalletPayment = async () => {
+    if (
+      !draft?.bookingId ||
+      !walletBalance ||
+      walletBalance.balance < draft.total ||
+      busy ||
+      draft.paymentId
+    ) {
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+    try {
+      const transaction = await payWithWallet({ booking_id: draft.bookingId });
+      if (transaction.status.toLowerCase() === "failed") {
+        throw new Error(transaction.description || "Wallet payment could not be completed.");
+      }
+
+      const confirmed = await fetchVerifiedBooking(draft.bookingId);
+      const bookingRecord = confirmed.booking;
+      const property = getRecord(bookingRecord, "property") ?? {};
+      const room = getRecord(bookingRecord, "room") ?? {};
+      addBooking({
+        backendId: draft.bookingId,
+        receiptCode: confirmed.checkInCode,
+        checkInCode: confirmed.checkInCode,
+        ref: draft.reference,
+        propertyId:
+          getString(bookingRecord, "property_id") ||
+          getString(property, "id") ||
+          draft.propertyId ||
+          "",
+        propertyTitle:
+          getString(bookingRecord, "property_title", "hotel_name", "space_name") ||
+          getString(property, "title", "name", "hotel_name") ||
+          draft.propertyTitle,
+        image:
+          getString(bookingRecord, "image_url", "property_image") ||
+          getString(property, "image_url", "image") ||
+          draft.image,
+        roomName:
+          getString(bookingRecord, "room_name") ||
+          getString(room, "title", "name") ||
+          draft.roomName,
+        checkIn: getString(bookingRecord, "check_in_date", "check_in") || draft.checkIn,
+        checkOut: getString(bookingRecord, "check_out_date", "check_out") || draft.checkOut,
+        numNights: Number(bookingRecord["num_nights"] ?? draft.numNights) || draft.numNights,
+        guests: Number(bookingRecord["num_guests"] ?? draft.guests) || draft.guests,
+        total: Number(bookingRecord["total_price"] ?? draft.total),
+        subtotal: draft.subtotal,
+        serviceFee: draft.serviceFee,
+        cautionFee: draft.cautionFee,
+        status: confirmed.status as Booking["status"],
+        paymentStatus: transaction.status,
+        method: "Wallet",
+      });
+      sessionStorage.removeItem(`Spaceaeon.payment.${draft.reference}`);
+      sessionStorage.removeItem("Spaceaeon.payment.active");
+      toast.success("Booking paid with your wallet. Your receipt is ready in My Bookings.");
+      try {
+        await refreshWallet();
+      } catch (walletError) {
+        console.error("Could not refresh wallet after payment:", walletError);
+        toast.error("Payment confirmed, but wallet balance could not be refreshed.");
+      }
+      await navigate({ to: "/bookings", replace: true });
+    } catch (walletPaymentError) {
+      console.error("Could not pay with wallet:", walletPaymentError);
+      setError(
+        walletPaymentError instanceof Error
+          ? walletPaymentError.message
+          : "Could not pay with your wallet. Please try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const cancelPayment = async () => {
     if (busy) return;
     setBusy(true);
@@ -588,7 +721,7 @@ function PaymentPage() {
             </Button>
             <div>
               <h1 className="font-display text-lg font-bold">Complete Payment</h1>
-              <p className="text-xs text-slate-500">Secure checkout powered by Flutterwave</p>
+              <p className="text-xs text-slate-500">Secure checkout</p>
             </div>
           </div>
           <div className="hidden items-center gap-2 text-sm text-slate-500 sm:flex">
@@ -604,7 +737,7 @@ function PaymentPage() {
             <p className="text-sm font-semibold text-blue-700">Payment options</p>
             <h2 className="mt-1 font-display text-2xl font-bold">Choose how to pay</h2>
             <p className="mt-2 text-sm text-slate-600">
-              Your booking is confirmed only after Flutterwave verifies your payment.
+              Card payments are confirmed by Flutterwave. Wallet payments are processed directly.
             </p>
           </div>
 
@@ -655,6 +788,83 @@ function PaymentPage() {
               </span>
             </div>
           </button>
+
+          <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-800">
+                  <WalletIcon className="size-5" />
+                </span>
+                <div>
+                  <h3 className="font-semibold text-slate-950">Pay with Wallet</h3>
+                  <p className="mt-1 text-sm text-slate-600">
+                    Use your SPACES wallet balance to pay for this booking.
+                  </p>
+                  <p className="mt-2 text-sm font-medium text-slate-800">
+                    {walletBalanceLoading
+                      ? "Checking available balance…"
+                      : walletBalance
+                        ? `Available balance: ${new Intl.NumberFormat("en-NG", {
+                            style: "currency",
+                            currency: walletBalance.currency,
+                          }).format(walletBalance.balance)}`
+                        : "Available balance unavailable"}
+                  </p>
+                </div>
+              </div>
+
+              {walletBalanceLoading ? (
+                <Loader2 className="ml-14 size-5 animate-spin text-emerald-800 sm:ml-0" />
+              ) : walletBalanceError ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="ml-14 rounded-xl border-emerald-300 bg-white sm:ml-0"
+                  disabled={busy}
+                  onClick={() => void retryWalletBalance()}
+                >
+                  Retry balance
+                </Button>
+              ) : walletBalance && draft && walletBalance.balance < draft.total ? (
+                <div className="ml-14 flex flex-wrap items-center gap-3 sm:ml-0 sm:justify-end">
+                  <Button
+                    type="button"
+                    className="rounded-xl bg-emerald-800 text-white opacity-60"
+                    disabled
+                  >
+                    <WalletIcon className="size-4" />
+                    Pay with Wallet
+                  </Button>
+                  <div className="flex flex-col items-start gap-1">
+                    <span className="text-sm font-semibold text-amber-800">
+                      Insufficient balance
+                    </span>
+                    <Link
+                      to="/wallet"
+                      className="text-sm font-semibold text-emerald-800 underline underline-offset-4 hover:text-emerald-950"
+                    >
+                      Fund Wallet
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  className="ml-14 rounded-xl bg-emerald-800 text-white hover:bg-emerald-900 sm:ml-0"
+                  disabled={busy || !walletBalance || Boolean(draft?.paymentId)}
+                  onClick={() => void beginWalletPayment()}
+                >
+                  {busy ? <Loader2 className="size-4 animate-spin" /> : <WalletIcon />}
+                  {busy ? "Processing…" : "Pay with Wallet"}
+                </Button>
+              )}
+            </div>
+            {walletBalance && draft && walletBalance.balance < draft.total && (
+              <p className="mt-3 border-t border-emerald-200 pt-3 text-xs text-slate-600">
+                Add funds to your wallet, then return here to complete your booking.
+              </p>
+            )}
+          </section>
 
           {draft?.paymentId && draft.paymentMethod === "card" && (
             <Button
