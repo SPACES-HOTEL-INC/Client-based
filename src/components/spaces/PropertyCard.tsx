@@ -134,7 +134,9 @@ export function PropertyCard({ property }: { property: Property | any }) {
           </button>
 
           {/* Price Badge */}
-          <div className="absolute bottom-3 right-3 rounded-full bg-ink/80 px-3 py-1.5 text-xs font-semibold text-brand-foreground">
+          <div
+            className="absolute bottom-3 right-3 whitespace-nowrap rounded-full bg-ink/80 px-3 py-1.5 text-xs font-semibold tabular-nums text-brand-foreground"
+          >
             {formatMoney(price ?? 0, currency)}
             <span className="font-normal opacity-70">/night</span>
           </div>

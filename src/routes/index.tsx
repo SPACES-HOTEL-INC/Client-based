@@ -77,10 +77,10 @@ function HomePage() {
   }, []);
 
   return (
-    <div className="overflow-x-hidden pb-6">
+    <div className="w-full max-w-full overflow-x-hidden pb-6">
       <HomeHeader />
 
-      <div className="mx-auto w-full px-5 pt-6 md:px-10 md:pt-8">
+      <div className="mx-auto w-full max-w-7xl px-4 pt-6 sm:px-6 md:pt-8">
         <section className="brand-surface rounded-3xl px-6 py-8 md:px-12 md:py-14">
           <h1 className="font-display text-3xl font-extrabold leading-[1.15] text-brand-foreground md:text-5xl">
             Find your next
@@ -101,7 +101,7 @@ function HomePage() {
         </section>
       </div>
 
-      <div className="relative z-10 mx-auto mt-8 w-full space-y-10 px-5 md:mt-12 md:space-y-14 md:px-10">
+      <div className="relative z-10 mx-auto mt-8 w-full max-w-7xl space-y-10 px-4 sm:px-6 md:mt-12 md:space-y-14">
         <section className="animate-rise-in">
           <h2 className="mb-4 font-display text-xl font-bold md:text-2xl">
             What are you looking for?
@@ -133,7 +133,9 @@ function HomePage() {
               See all <ArrowRight className="size-4" />
             </Link>
           </div>
-          <div className="no-scrollbar -mx-5 flex snap-x snap-mandatory gap-5 overflow-x-auto px-5 pb-2 md:mx-0 md:px-0">
+          <div
+            className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-5 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 md:mx-0 md:px-0"
+          >
             {loadingHome ? (
               [0, 1, 2, 3].map((i) => (
                 <div key={i} className="w-72 shrink-0 snap-start md:w-96">

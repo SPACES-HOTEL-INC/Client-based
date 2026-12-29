@@ -248,7 +248,14 @@ function RootComponent() {
       <AuthProvider>
         <SpaceaeonProvider>
           <Splash />
-          <div className={isPaymentPage ? "min-h-screen" : "min-h-screen pb-24 md:pb-28"}>
+          <div
+            className={`mx-auto min-h-screen w-full max-w-full overflow-x-hidden bg-background ${
+              isPaymentPage
+                ? "pb-[env(safe-area-inset-bottom,0px)]"
+                : "pb-[calc(6rem+env(safe-area-inset-bottom,0px))] md:pb-[calc(7rem+env(safe-area-inset-bottom,0px))]"
+            }`}
+            style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}
+          >
             <GuestAccessGuard>
               <Outlet />
             </GuestAccessGuard>
