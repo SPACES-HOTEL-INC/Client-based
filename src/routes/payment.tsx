@@ -1,5 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Browser } from "@capacitor/browser";
+import { Capacitor } from "@capacitor/core";
 import { CreditCard, Loader2, ShieldCheck, Wallet as WalletIcon, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -30,6 +32,9 @@ export const Route = createFileRoute("/payment")({
     status: typeof search["status"] === "string" ? search["status"] : "",
     tx_ref: typeof search["tx_ref"] === "string" ? search["tx_ref"] : "",
     transaction_id: typeof search["transaction_id"] === "string" ? search["transaction_id"] : "",
+    ...(typeof search["native_callback"] === "string"
+      ? { native_callback: search["native_callback"] }
+      : {}),
   }),
   head: () => ({
     meta: [{ title: "Complete payment — Spaceaeon" }, { name: "robots", content: "noindex" }],
@@ -128,6 +133,22 @@ function persistDraft(draft: PaymentDraft) {
   sessionStorage.setItem(`Spaceaeon.payment.${draft.reference}`, JSON.stringify(draft));
 }
 
+async function openCheckout(checkoutUrl: string, draft: PaymentDraft) {
+  if (!Capacitor.isNativePlatform()) {
+    window.location.assign(checkoutUrl);
+    return;
+  }
+
+  sessionStorage.setItem("Spaceaeon.payment.active", draft.reference);
+  await Browser.open({ url: checkoutUrl });
+}
+
+function getNativePaymentRedirectUrl(draft: PaymentDraft) {
+  const params = new URLSearchParams({ reference: draft.reference });
+  if (draft.bookingId) params.set("booking_id", draft.bookingId);
+  return `spaceaeon://payment?${params.toString()}`;
+}
+
 function clearPaymentAttempt(draft: PaymentDraft): PaymentDraft {
   const next = { ...draft };
   delete next.paymentId;
@@ -212,7 +233,7 @@ function readDraft(reference: string, txRef: string | null) {
 }
 
 function PaymentPage() {
-  const { reference, booking_id: bookingId } = Route.useSearch();
+  const { reference, booking_id: bookingId, native_callback: nativeCallback } = Route.useSearch();
   const navigate = useNavigate();
   const { addBooking, updateBookingStatus, bookings, refreshWallet } = useSpaceaeon();
   const [draft, setDraft] = useState<PaymentDraft | null>(null);
@@ -477,12 +498,15 @@ function PaymentPage() {
     if (!draft?.paymentId || autoVerifyStarted.current) return;
     const callback = new URLSearchParams(window.location.search);
     const returnedFromGateway =
-      callback.has("status") || callback.has("transaction_id") || callback.has("tx_ref");
+      nativeCallback === "true" ||
+      callback.has("status") ||
+      callback.has("transaction_id") ||
+      callback.has("tx_ref");
     if (!returnedFromGateway) return;
 
     autoVerifyStarted.current = true;
     void verifyPayment(true);
-  }, [draft, verifyPayment]);
+  }, [draft, nativeCallback, verifyPayment]);
 
   const beginPayment = async (method: PaymentMethod) => {
     if (!draft || busy) return;
@@ -505,7 +529,7 @@ function PaymentPage() {
         } else if (method === "card") {
           const checkoutUrl = findCheckoutUrl(activeDraft.gatewayResponse);
           if (checkoutUrl) {
-            window.location.assign(checkoutUrl);
+            await openCheckout(checkoutUrl, activeDraft);
             return;
           }
           setError(
@@ -536,6 +560,9 @@ function PaymentPage() {
         amount: activeDraft.total,
         currency: "NGN",
         payment_method: method,
+        ...(Capacitor.isNativePlatform()
+          ? { redirect_url: getNativePaymentRedirectUrl(activeDraft) }
+          : {}),
       });
       if (isFailedStatus(payment.status)) {
         throw new Error("Flutterwave could not start this payment. Please try again.");
@@ -560,7 +587,7 @@ function PaymentPage() {
       if (method === "card") {
         const checkoutUrl = findCheckoutUrl(payment.gateway_response);
         if (checkoutUrl) {
-          window.location.assign(checkoutUrl);
+          await openCheckout(checkoutUrl, activeDraft);
           return;
         }
         setError(

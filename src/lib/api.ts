@@ -669,6 +669,7 @@ export async function initiatePayment(payload: {
   amount: number;
   currency: "NGN";
   payment_method: PaymentMethod;
+  redirect_url?: string;
 }) {
   const res = await api.post<PaymentInitiationResponse>("/payments/initiate", payload);
   return res.data;

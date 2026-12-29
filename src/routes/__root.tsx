@@ -10,6 +10,9 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
+import { App } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
+import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -138,7 +141,107 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const location = useLocation();
+  const navigate = useNavigate();
   const isPaymentPage = location.pathname === "/payment";
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let active = true;
+    let appUrlListener: PluginListenerHandle | undefined;
+    let browserFinishedListener: PluginListenerHandle | undefined;
+    let lastPaymentUrl: string | undefined;
+
+    const handleAppUrl = async (url: string) => {
+      let callbackUrl: URL;
+      try {
+        callbackUrl = new URL(url);
+      } catch {
+        return;
+      }
+      if (
+        callbackUrl.protocol !== "spaceaeon:" ||
+        callbackUrl.hostname !== "payment" ||
+        lastPaymentUrl === url
+      ) {
+        return;
+      }
+      lastPaymentUrl = url;
+
+      sessionStorage.removeItem("Spaceaeon.payment.active");
+      await Browser.close().catch(() => undefined);
+
+      const params = callbackUrl.searchParams;
+      const reference =
+        params.get("reference") || params.get("tx_ref") || params.get("payment_reference") || "";
+      void navigate({
+        to: "/payment",
+        search: {
+          reference,
+          booking_id: params.get("booking_id") || "",
+          status: params.get("status") || "",
+          tx_ref: params.get("tx_ref") || "",
+          transaction_id: params.get("transaction_id") || "",
+          native_callback: "true",
+        },
+        replace: true,
+      });
+    };
+
+    const registerListeners = async () => {
+      try {
+        const appListener = await App.addListener("appUrlOpen", ({ url }) => {
+          void handleAppUrl(url);
+        });
+        if (active) {
+          appUrlListener = appListener;
+        } else {
+          await appListener.remove();
+          return;
+        }
+
+        const finishedListener = await Browser.addListener("browserFinished", () => {
+          const reference = sessionStorage.getItem("Spaceaeon.payment.active");
+          if (!reference) return;
+
+          void navigate({
+            to: "/payment",
+            search: {
+              reference,
+              booking_id: "",
+              status: "",
+              tx_ref: "",
+              transaction_id: "",
+              native_callback: "",
+            },
+            replace: true,
+          });
+        });
+        if (active) {
+          browserFinishedListener = finishedListener;
+        } else {
+          await finishedListener.remove();
+          return;
+        }
+
+        const launch = await App.getLaunchUrl();
+        if (launch?.url) await handleAppUrl(launch.url);
+      } catch (listenerError) {
+        console.error("Could not register native payment return listeners:", listenerError);
+      }
+    };
+
+    void registerListeners();
+    return () => {
+      active = false;
+      void appUrlListener?.remove().catch((listenerError) => {
+        console.error("Could not remove native app URL listener:", listenerError);
+      });
+      void browserFinishedListener?.remove().catch((listenerError) => {
+        console.error("Could not remove native browser listener:", listenerError);
+      });
+    };
+  }, [navigate]);
 
   return (
     <QueryClientProvider client={queryClient}>
