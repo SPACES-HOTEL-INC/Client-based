@@ -130,6 +130,46 @@ export async function fetchRoomsForProperty(propertyId: string) {
   }
 }
 
+export type RoomUnavailablePeriod = {
+  check_in_date: string;
+  check_out_date: string;
+};
+
+function isRoomUnavailablePeriod(period: unknown): period is RoomUnavailablePeriod {
+  if (typeof period !== "object" || period === null) return false;
+  if (
+    !("check_in_date" in period) ||
+    typeof period.check_in_date !== "string" ||
+    !("check_out_date" in period) ||
+    typeof period.check_out_date !== "string"
+  ) {
+    return false;
+  }
+
+  const isDateOnly = (value: string) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
+    new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+  return (
+    isDateOnly(period.check_in_date) &&
+    isDateOnly(period.check_out_date) &&
+    period.check_in_date <= period.check_out_date
+  );
+}
+
+export async function fetchRoomUnavailableDates(roomId: string): Promise<RoomUnavailablePeriod[]> {
+  const { data } = await api.get<unknown>(`/rooms/${encodeURIComponent(roomId)}/unavailable-dates`);
+  const periods =
+    typeof data === "object" && data !== null && "unavailable_periods" in data
+      ? data.unavailable_periods
+      : undefined;
+  if (!Array.isArray(periods) || !periods.every(isRoomUnavailablePeriod)) {
+    throw new Error("The room availability endpoint returned an invalid response.");
+  }
+
+  return periods;
+}
+
 export async function fetchProperties() {
   try {
     const res = await fetch(`${API_BASE}/api/v1/properties`);

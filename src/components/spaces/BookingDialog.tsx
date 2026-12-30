@@ -8,7 +8,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import type { Property, Room } from "@/lib/data";
 import { formatMoney, nightsBetween, useSpaceaeon, type PaymentDraft } from "@/lib/spaces-store";
 import { toast } from "sonner";
-import { createBookingReservation } from "@/lib/api";
+import {
+  createBookingReservation,
+  fetchRoomUnavailableDates,
+  type RoomUnavailablePeriod,
+} from "@/lib/api";
 import axios from "axios";
 
 const formatISODate = (date: Date) =>
@@ -88,6 +92,19 @@ const parseDateInput = (value: string): string | null => {
   return formatISODate(date);
 };
 
+const isUnavailableDate = (date: Date, periods: RoomUnavailablePeriod[]) => {
+  const dateValue = formatISODate(date);
+  return periods.some(
+    ({ check_in_date, check_out_date }) =>
+      dateValue >= check_in_date && dateValue <= check_out_date,
+  );
+};
+
+const isUnavailableRange = (checkIn: string, checkOut: string, periods: RoomUnavailablePeriod[]) =>
+  periods.some(
+    ({ check_in_date, check_out_date }) => checkIn <= check_out_date && checkOut >= check_in_date,
+  );
+
 type Step = "dates" | "summary";
 
 export function BookingDialog({
@@ -109,6 +126,12 @@ export function BookingDialog({
   const [dateInputsValid, setDateInputsValid] = useState({ checkIn: true, checkOut: true });
   const [guests, setGuests] = useState(2);
   const [loading, setLoading] = useState(false);
+  const [availabilityStatus, setAvailabilityStatus] = useState<"loading" | "loaded" | "error">(
+    "loading",
+  );
+  const [availabilityPeriods, setAvailabilityPeriods] = useState<RoomUnavailablePeriod[]>([]);
+  const [availabilityRequestId, setAvailabilityRequestId] = useState(0);
+  const [reservedNoticeOpen, setReservedNoticeOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -118,6 +141,28 @@ export function BookingDialog({
     setDateInputsValid({ checkIn: true, checkOut: true });
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+
+    let cancelled = false;
+    setAvailabilityStatus("loading");
+    setAvailabilityPeriods([]);
+    fetchRoomUnavailableDates(room.id)
+      .then((periods) => {
+        if (cancelled) return;
+        setAvailabilityPeriods(periods);
+        setAvailabilityStatus("loaded");
+      })
+      .catch((error: unknown) => {
+        console.error("Could not load room availability:", error);
+        if (!cancelled) setAvailabilityStatus("error");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, room.id, availabilityRequestId]);
+
   const nights = useMemo(() => nightsBetween(checkIn, checkOut), [checkIn, checkOut]);
   const subtotal = room.rate * nights;
   const total = subtotal;
@@ -126,6 +171,7 @@ export function BookingDialog({
   const reset = () => {
     setStep("dates");
     setLoading(false);
+    setReservedNoticeOpen(false);
   };
 
   const updateCheckIn = (date: string) => {
@@ -145,6 +191,15 @@ export function BookingDialog({
 
   const canContinueDates =
     dateInputsValid.checkIn && dateInputsValid.checkOut && checkIn >= today() && checkOut > checkIn;
+
+  const continueToSummary = () => {
+    if (!canContinueDates || availabilityStatus !== "loaded") return;
+    if (isUnavailableRange(checkIn, checkOut, availabilityPeriods)) {
+      setReservedNoticeOpen(true);
+      return;
+    }
+    setStep("summary");
+  };
 
   const pay = async () => {
     if (loading) return;
@@ -217,10 +272,9 @@ export function BookingDialog({
     } catch (error) {
       console.error("Could not open the payment page:", error);
       if (getHttpStatus(error) === 409) {
-        toast.success("Space already reserved", {
-          description:
-            "This space is already booked for your selected dates. Please choose different dates.",
-        });
+        setStep("dates");
+        setAvailabilityRequestId((current) => current + 1);
+        setReservedNoticeOpen(true);
       } else {
         toast.error(getBookingErrorMessage(error));
       }
@@ -273,6 +327,7 @@ export function BookingDialog({
                   label="Check In"
                   value={checkIn}
                   minDate={today()}
+                  unavailablePeriods={availabilityPeriods}
                   onChange={updateCheckIn}
                   onValidityChange={(isValid) =>
                     setDateInputsValid((current) =>
@@ -285,6 +340,7 @@ export function BookingDialog({
                   label="Check Out"
                   value={checkOut}
                   minDate={minimumCheckOut}
+                  unavailablePeriods={availabilityPeriods}
                   onChange={updateCheckOut}
                   onValidityChange={(isValid) =>
                     setDateInputsValid((current) =>
@@ -293,6 +349,20 @@ export function BookingDialog({
                   }
                 />
               </section>
+
+              {availabilityStatus === "error" && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
+                  <p role="alert">We couldn&apos;t check availability. Please try again.</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setAvailabilityRequestId((current) => current + 1)}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              )}
 
               <div className="flex items-center justify-between rounded-2xl border border-border p-4">
                 <div>
@@ -379,10 +449,8 @@ export function BookingDialog({
             <Button
               type="button"
               className="h-12 w-full rounded-xl text-base"
-              disabled={!canContinueDates}
-              onClick={() => {
-                if (canContinueDates) setStep("summary");
-              }}
+              disabled={!canContinueDates || availabilityStatus !== "loaded"}
+              onClick={continueToSummary}
             >
               Continue · {formatMoney(total, currency)}
             </Button>
@@ -402,6 +470,25 @@ export function BookingDialog({
           )}
         </div>
       </DialogContent>
+      <Dialog open={reservedNoticeOpen} onOpenChange={setReservedNoticeOpen}>
+        <DialogContent className="max-w-sm rounded-2xl p-6">
+          <DialogHeader className="text-center">
+            <DialogTitle className="font-display text-xl font-semibold">
+              Space already reserved
+            </DialogTitle>
+            <p className="text-sm text-muted-foreground">
+              This space is already booked for your selected dates. Please choose different dates.
+            </p>
+          </DialogHeader>
+          <Button
+            type="button"
+            className="w-full rounded-xl"
+            onClick={() => setReservedNoticeOpen(false)}
+          >
+            Choose different dates
+          </Button>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   );
 }
@@ -410,19 +497,21 @@ function DateStepper({
   label,
   value,
   minDate,
+  unavailablePeriods,
   onChange,
   onValidityChange,
 }: {
   label: string;
   value: string;
   minDate: string;
+  unavailablePeriods: RoomUnavailablePeriod[];
   onChange: (date: string) => void;
   onValidityChange: (isValid: boolean) => void;
 }) {
   const date = parseISODate(value);
   const minimumDate = parseISODate(minDate);
   const [dateSegments, setDateSegments] = useState(() => getDateSegments(value));
-  const [dateInputValid, setDateInputValid] = useState(true);
+  const [dateInputState, setDateInputState] = useState<"valid" | "incomplete" | "invalid">("valid");
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [displayMonth, setDisplayMonth] = useState(
     new Date(date.getFullYear(), date.getMonth(), 1),
@@ -430,7 +519,7 @@ function DateStepper({
 
   useEffect(() => {
     setDateSegments(getDateSegments(value));
-    setDateInputValid(true);
+    setDateInputState("valid");
     const selectedDate = parseISODate(value);
     setDisplayMonth(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
   }, [value]);
@@ -441,15 +530,23 @@ function DateStepper({
       ...dateSegments,
       [segment]: inputValue.replace(/\D/g, "").slice(0, maxLength),
     };
-    const nextDate = parseDateInput(
-      `${nextSegments.day}/${nextSegments.month}/${nextSegments.year}`,
-    );
-    const isValid = nextDate !== null && nextDate >= minDate;
+    const isComplete =
+      nextSegments.day.length === 2 &&
+      nextSegments.month.length === 2 &&
+      nextSegments.year.length === 4;
+    const nextDate = isComplete
+      ? parseDateInput(`${nextSegments.day}/${nextSegments.month}/${nextSegments.year}`)
+      : null;
+    const nextState = !isComplete
+      ? "incomplete"
+      : nextDate !== null && nextDate >= minDate
+        ? "valid"
+        : "invalid";
 
     setDateSegments(nextSegments);
-    setDateInputValid(isValid);
-    onValidityChange(isValid);
-    if (isValid && nextDate) onChange(nextDate);
+    setDateInputState(nextState);
+    onValidityChange(nextState === "valid");
+    if (nextState === "valid" && nextDate) onChange(nextDate);
   };
 
   const endMonth = new Date(
@@ -468,8 +565,8 @@ function DateStepper({
         <div
           role="group"
           aria-labelledby={`${inputId}-label`}
-          aria-invalid={!dateInputValid}
-          aria-describedby={!dateInputValid ? `${inputId}-error` : undefined}
+          aria-invalid={dateInputState === "invalid"}
+          aria-describedby={dateInputState === "invalid" ? `${inputId}-error` : undefined}
           className="flex h-11 min-w-0 flex-1 items-center rounded-lg border border-input bg-background px-2 focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50"
         >
           <input
@@ -480,8 +577,8 @@ function DateStepper({
             placeholder="dd"
             value={dateSegments.day}
             aria-label={`${label} day`}
-            aria-invalid={!dateInputValid}
-            aria-describedby={!dateInputValid ? `${inputId}-error` : undefined}
+            aria-invalid={dateInputState === "invalid"}
+            aria-describedby={dateInputState === "invalid" ? `${inputId}-error` : undefined}
             onFocus={(event) => event.currentTarget.select()}
             onChange={(event) => updateDateSegment("day", event.target.value)}
             className="w-8 bg-transparent text-center outline-none placeholder:text-muted-foreground"
@@ -495,8 +592,8 @@ function DateStepper({
             placeholder="mm"
             value={dateSegments.month}
             aria-label={`${label} month`}
-            aria-invalid={!dateInputValid}
-            aria-describedby={!dateInputValid ? `${inputId}-error` : undefined}
+            aria-invalid={dateInputState === "invalid"}
+            aria-describedby={dateInputState === "invalid" ? `${inputId}-error` : undefined}
             onFocus={(event) => event.currentTarget.select()}
             onChange={(event) => updateDateSegment("month", event.target.value)}
             className="w-8 bg-transparent text-center outline-none placeholder:text-muted-foreground"
@@ -510,8 +607,8 @@ function DateStepper({
             placeholder="yyyy"
             value={dateSegments.year}
             aria-label={`${label} year`}
-            aria-invalid={!dateInputValid}
-            aria-describedby={!dateInputValid ? `${inputId}-error` : undefined}
+            aria-invalid={dateInputState === "invalid"}
+            aria-describedby={dateInputState === "invalid" ? `${inputId}-error` : undefined}
             onFocus={(event) => event.currentTarget.select()}
             onChange={(event) => updateDateSegment("year", event.target.value)}
             className="w-14 bg-transparent text-center outline-none placeholder:text-muted-foreground"
@@ -532,7 +629,8 @@ function DateStepper({
           <PopoverContent
             align="end"
             side="bottom"
-            className="w-auto rounded-2xl border-border p-2 shadow-xl"
+            collisionPadding={16}
+            className="max-h-[calc(100dvh-2rem)] w-auto overflow-y-auto overscroll-contain rounded-2xl border-border p-2 shadow-xl"
           >
             <div className="px-3 pt-2">
               <p className="text-sm font-semibold">Choose {label.toLowerCase()}</p>
@@ -546,15 +644,21 @@ function DateStepper({
               month={displayMonth}
               onMonthChange={setDisplayMonth}
               onSelect={(nextDate) => {
-                if (nextDate && nextDate >= minimumDate) {
+                if (
+                  nextDate &&
+                  nextDate >= minimumDate &&
+                  !isUnavailableDate(nextDate, unavailablePeriods)
+                ) {
                   const nextValue = formatISODate(nextDate);
                   onChange(nextValue);
                   onValidityChange(true);
-                  setDateInputValid(true);
+                  setDateInputState("valid");
                   setCalendarOpen(false);
                 }
               }}
-              disabled={{ before: minimumDate }}
+              disabled={(nextDate) =>
+                nextDate < minimumDate || isUnavailableDate(nextDate, unavailablePeriods)
+              }
               startMonth={new Date(minimumDate.getFullYear(), minimumDate.getMonth(), 1)}
               endMonth={endMonth}
               captionLayout="dropdown"
@@ -568,7 +672,7 @@ function DateStepper({
           </PopoverContent>
         </Popover>
       </div>
-      {!dateInputValid && (
+      {dateInputState === "invalid" && (
         <p id={`${inputId}-error`} className="text-xs text-destructive" role="alert">
           Enter a valid date in dd/mm/yyyy format on or after {formatDateLabel(minDate)}.
         </p>
