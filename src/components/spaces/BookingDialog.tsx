@@ -631,7 +631,7 @@ function DateStepper({
             side="bottom"
             avoidCollisions
             collisionPadding={16}
-            className="max-h-[min(var(--radix-popover-content-available-height),calc(100dvh-2rem))] w-auto overflow-y-auto overscroll-contain rounded-2xl border-border p-2 shadow-xl"
+            className="max-h-[min(var(--radix-popover-content-available-height),calc(100dvh-2rem))] w-auto max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-2xl border-border p-3 shadow-xl sm:w-[22rem]"
           >
             <div className="px-3 pt-2">
               <p className="text-sm font-semibold">Choose {label.toLowerCase()}</p>
@@ -669,11 +669,16 @@ function DateStepper({
                   new Intl.DateTimeFormat("en", { weekday: "short" }).format(weekday).slice(0, 2),
               }}
               classNames={{
-                month: "gap-2",
-                weekday: "text-[0.7rem] leading-none",
-                week: "mt-1 flex w-full",
+                months: "relative flex w-full flex-col",
+                month: "flex w-full flex-col gap-3",
+                table: "block w-full border-collapse",
+                weekdays: "grid w-full grid-cols-7 gap-1",
+                weekday: "min-w-0 whitespace-nowrap px-0 text-center text-xs font-medium",
+                week: "mt-1 grid w-full grid-cols-7 gap-1",
+                day: "min-w-0 w-full p-0 text-center",
+                day_button: "h-9 w-full min-w-0 whitespace-nowrap text-sm",
               }}
-              className="p-2 sm:p-1 [--cell-size:2.5rem] sm:[--cell-size:2.25rem]"
+              className="w-full p-3 [--cell-size:2.5rem]"
             />
           </PopoverContent>
         </Popover>
