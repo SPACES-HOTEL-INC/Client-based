@@ -629,8 +629,9 @@ function DateStepper({
           <PopoverContent
             align="end"
             side="bottom"
+            avoidCollisions
             collisionPadding={16}
-            className="max-h-[calc(100dvh-2rem)] w-auto overflow-y-auto overscroll-contain rounded-2xl border-border p-2 shadow-xl"
+            className="max-h-[min(var(--radix-popover-content-available-height),calc(100dvh-2rem))] w-auto overflow-y-auto overscroll-contain rounded-2xl border-border p-2 shadow-xl"
           >
             <div className="px-3 pt-2">
               <p className="text-sm font-semibold">Choose {label.toLowerCase()}</p>
@@ -667,7 +668,12 @@ function DateStepper({
                 formatWeekdayName: (weekday) =>
                   new Intl.DateTimeFormat("en", { weekday: "short" }).format(weekday).slice(0, 2),
               }}
-              className="p-2 [--cell-size:2.5rem]"
+              classNames={{
+                month: "gap-2",
+                weekday: "text-[0.7rem] leading-none",
+                week: "mt-1 flex w-full",
+              }}
+              className="p-2 sm:p-1 [--cell-size:2.5rem] sm:[--cell-size:2.25rem]"
             />
           </PopoverContent>
         </Popover>
