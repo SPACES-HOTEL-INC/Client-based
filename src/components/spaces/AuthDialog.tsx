@@ -68,7 +68,17 @@ export function AuthDialog({ open, onOpenChange }: { open: boolean; onOpenChange
       // Store token and update user state via useAuth
       await login(accessToken, refreshToken);
 
-      toast.success(mode === "signup" ? "Signed up and logged in!" : "Welcome back!");
+      toast.success(mode === "signup" ? "Signed up and logged in!" : "Welcome back!", {
+        duration: 1800,
+        style: {
+          position: "fixed",
+          top: "50%",
+          right: "auto",
+          bottom: "auto",
+          left: "50%",
+          transform: "translate(-50%, -50%)",
+        },
+      });
       close();
     } catch (err: any) {
       console.error("Auth error:", err);

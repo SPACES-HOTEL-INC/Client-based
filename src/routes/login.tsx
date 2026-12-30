@@ -32,7 +32,17 @@ function LoginPage() {
       }
 
       await login(data.access_token, data.refresh_token);
-      toast.success("Welcome back!");
+      toast.success("Welcome back!", {
+        duration: 1800,
+        style: {
+          position: "fixed",
+          top: "50%",
+          right: "auto",
+          bottom: "auto",
+          left: "50%",
+          transform: "translate(-50%, -50%)",
+        },
+      });
       navigate({ to: "/", replace: true });
     } catch (err: any) {
       const detail = err.response?.data?.detail;

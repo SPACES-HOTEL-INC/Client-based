@@ -64,9 +64,6 @@ export type PaymentDraft = {
   numNights: number;
   guests: number;
   total: number;
-  subtotal: number;
-  serviceFee: number;
-  cautionFee: number;
   customerName: string;
   customerEmail: string;
   bookingId?: string;

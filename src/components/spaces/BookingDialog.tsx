@@ -120,9 +120,7 @@ export function BookingDialog({
 
   const nights = useMemo(() => nightsBetween(checkIn, checkOut), [checkIn, checkOut]);
   const subtotal = room.rate * nights;
-  const serviceFee = Math.round(subtotal * 0.05);
-  const caution = 15000;
-  const total = subtotal + serviceFee + caution;
+  const total = subtotal;
   const minimumCheckOut = addDays(checkIn, 1);
 
   const reset = () => {
@@ -168,7 +166,6 @@ export function BookingDialog({
 
       const backendReference = normalizeCheckInCode(booking.spc_code);
       const reference = `PAY-${crypto.randomUUID()}`;
-      const bookingTotal = Number(booking.total_price);
       const bookingNights = Number(booking.num_nights);
       const draft: PaymentDraft = {
         reference,
@@ -181,10 +178,7 @@ export function BookingDialog({
         checkOut,
         numNights: Number.isFinite(bookingNights) && bookingNights > 0 ? bookingNights : nights,
         guests,
-        total: Number.isFinite(bookingTotal) && bookingTotal >= 0 ? bookingTotal : total,
-        subtotal,
-        serviceFee,
-        cautionFee: caution,
+        total,
         customerName: user.firstName,
         customerEmail: user.email,
         bookingId: booking.id,
@@ -204,9 +198,6 @@ export function BookingDialog({
         numNights: draft.numNights,
         guests,
         total: draft.total,
-        subtotal,
-        serviceFee,
-        cautionFee: caution,
         status: "pending",
         paymentStatus: "pending",
         paymentDraftRef: reference,
@@ -374,8 +365,6 @@ export function BookingDialog({
                   label={`${formatMoney(room.rate, currency)} × ${nights} nights`}
                   value={formatMoney(subtotal, currency)}
                 />
-                <Row label="Service fee (5%)" value={formatMoney(serviceFee, currency)} />
-                <Row label="Refundable caution" value={formatMoney(caution, currency)} />
                 <div className="flex items-center justify-between border-t border-border pt-3 text-base font-semibold">
                   <span>Total</span>
                   <span>{formatMoney(total, currency)}</span>
